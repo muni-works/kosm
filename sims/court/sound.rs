@@ -32,7 +32,11 @@
 //! spectrum falls as `1/f²` rather than the raised cosine's `1/f³` — which is
 //! what lets a 12 ms squash ring a 1 kHz cavity at all. Against the soft wall
 //! pads the pad's own stiffness is in series and the pulse is ~60 ms: a pad
-//! swallows the ball, and that is why it is quiet.
+//! swallows the ball, and that is why it is quiet. On top of the air's force
+//! the rubber wall **slaps** ([`BallVoice::slap`]): the patch it lands with
+//! is stopped from full speed in the first third of a millisecond — a
+//! sliver of the impulse, but most of what a structure is driven by above
+//! ~1 kHz.
 //!
 //! **The voices**, each justified where it is built:
 //!
@@ -42,7 +46,11 @@
 //! - the backboard: 12 mm tempered glass, 1829 × 1067, a simply supported
 //!   Kirchhoff plate in its frame;
 //! - the rim: a closed 16 mm steel ring, in-plane and out-of-plane bending
-//!   ([`ring_in_plane_hz`], [`ring_out_of_plane_hz`]) — the clang;
+//!   and torsion to 10 kHz ([`ring_in_plane_hz`], [`ring_out_of_plane_hz`],
+//!   [`ring_torsion_hz`]) — the clang — heard off the rod and, through its
+//!   mount, off the glass; the mounting plate's own modes; and the
+//!   breakaway hinge ([`Rattle`]), which knocks steel on steel only when a
+//!   load beats the rules' 230 lbf hold — a dunk, not a shot;
 //! - the stanchion: a steel tube, clamped at the floor ([`cantilever_hz`]);
 //! - the block walls, the padded baseline wall, the ceiling: plates;
 //! - the stands: oak planks, `vcad-kernel-acoustics`' free-free bar FEM;
@@ -383,7 +391,56 @@ impl BallVoice {
         f_s.push(0.0);
         v_s.push(0.0);
         let dt = h * every as f64;
-        Squash { dt, tc: k as f64 * h, force: f_s, volume: v_s }
+        let (slap_dt, slap) = self.slap(v0, law);
+        Squash { dt, tc: k as f64 * h, force: f_s, volume: v_s, slap_dt, slap, cover_hz: self.cover_hz() }
+    }
+
+    /// The **slap**: the ball's wall arriving. The pressure force above is
+    /// the air's; the rubber wall itself (`m_s` per m²) meets the surface at
+    /// the ball's speed and the patch it covers is stopped, a momentum flux
+    /// `m_s·v·dA/dt` on top of the pressure. While the contact's edge runs
+    /// faster than a wave on the wall (`c_m = √(T/m_s)`, `T = pR/2` the
+    /// tension of a pressurised sphere) the wall ahead of it has had no
+    /// warning and is stopped from full speed; the edge moves at `R·v/ℓ`
+    /// (patch half-width `ℓ = √(2Rvt)`), so that lasts until `ℓ* = Rv/c_m`,
+    /// `t* = Rv/(2c_m²)` — 0.3 ms and 19 mm at 5 m/s. After it the wall is
+    /// already slowing when it lands and the flux is the pressure's business.
+    /// The patch is a disc `πℓ²` on a flat and a strip `2dℓ` over a rod;
+    /// against a soft surface (a pad) nothing is stopped abruptly and there is
+    /// no slap.
+    ///
+    /// The impulse is small (0.01–0.02 N·s of ~5) but it is delivered in a
+    /// third of a millisecond, so above ~500 Hz it is most of the drive a
+    /// structure sees — the "smack" of a basketball on hardwood and the
+    /// clank on a rim. Cross measured the same thing for tennis balls on a
+    /// piezo force plate: half the peak force in the first 0.2 ms, from
+    /// compressing the cover and wall at the contact before the wall bends
+    /// (*Dynamic properties of tennis balls*, Sports Eng. 2, 23 (1999)). No
+    /// force-plate trace resolves it for a basketball; this is the model, and
+    /// its size is the derivation's, not a fit.
+    fn slap(&self, v: f64, law: Law) -> (f64, Vec<f64>) {
+        let c_m = (self.p_gauge * self.r / (2.0 * self.m_s)).sqrt();
+        let t_star = self.r * v / (2.0 * c_m * c_m);
+        let area = |t: f64| {
+            let l = (2.0 * self.r * v * t.max(0.0)).sqrt();
+            match law {
+                Law::Flat(ks) if ks.is_finite() => 0.0,
+                Law::Flat(_) => std::f64::consts::PI * l * l,
+                Law::Rod(d) => 2.0 * d * l,
+            }
+        };
+        let n = 64;
+        let dt = t_star / n as f64;
+        let j = (0..n).map(|i| self.m_s * v * (area((i + 1) as f64 * dt) - area(i as f64 * dt))).collect();
+        (dt, j)
+    }
+
+    /// Where the cover's own compression cuts the slap off: the wall's mass
+    /// per area on the cover's stiffness per area, `√(E/(h·m_s))/2π`, with
+    /// `E ≈ 5 MPa` for a pebbled rubber cover (**estimated**, Shore ~60A) and
+    /// `h` the wall — ~3 kHz.
+    fn cover_hz(&self) -> f64 {
+        (5.0e6 / (BALL_WALL * self.m_s)).sqrt() / (2.0 * std::f64::consts::PI)
     }
 
     /// Every mode the ball rings with for one contact, at 1 m.
@@ -457,6 +514,12 @@ pub struct Squash {
     pub force: Vec<f64>,
     /// Volume the patch has pushed into the cavity (m³).
     pub volume: Vec<f64>,
+    /// The wall's slap ([`BallVoice::slap`]): impulses (N·s) `slap_dt` apart
+    /// from first touch.
+    pub slap_dt: f64,
+    pub slap: Vec<f64>,
+    /// The cover's corner (Hz): the slap is rolled off above it.
+    pub cover_hz: f64,
 }
 
 impl Squash {
@@ -465,14 +528,25 @@ impl Squash {
         self.force.iter().sum::<f64>() * self.dt
     }
 
-    /// `|P̂(f)|`: the force's spectrum over its own impulse, 1 at DC.
+    /// `|P̂(f)|`: the pressure force's spectrum over its own impulse, 1 at DC.
     pub fn spectrum_at(&self, hz: f64) -> f64 {
         ft(&self.force, self.dt, hz) / self.impulse().max(1e-12)
     }
+
+    /// What a struck structure is driven by, over the impulse: the pressure
+    /// force and the wall's slap, summed as phasors (both start at first
+    /// touch), the slap rolled off above the cover's corner.
+    pub fn drive_at(&self, hz: f64) -> f64 {
+        let (a, b) = ft_c(&self.force, self.dt, hz);
+        let (c, d) = ft_c(&self.slap, self.slap_dt, hz);
+        let roll = 1.0 / (1.0 + (hz / self.cover_hz).powi(4)).sqrt();
+        (a * self.dt + c * roll).hypot(b * self.dt + d * roll) / self.impulse().max(1e-12)
+    }
 }
 
-/// `|∫ s(t) e^{−iωt} dt|` over samples `dt` apart, by a rotating phasor.
-fn ft(s: &[f64], dt: f64, hz: f64) -> f64 {
+/// `Σ s_k e^{−iωk·dt}` as (re, im): no `dt` factor, so impulse samples go in
+/// as they are and force samples want multiplying by `dt`.
+fn ft_c(s: &[f64], dt: f64, hz: f64) -> (f64, f64) {
     let w = 2.0 * std::f64::consts::PI * hz * dt;
     let (c, sn) = (w.cos(), w.sin());
     let (mut re, mut im) = (1.0_f64, 0.0_f64);
@@ -484,6 +558,12 @@ fn ft(s: &[f64], dt: f64, hz: f64) -> f64 {
         im = re * sn + im * c;
         re = nre;
     }
+    (a, b)
+}
+
+/// `|∫ s(t) e^{−iωt} dt|` over samples `dt` apart, by a rotating phasor.
+fn ft(s: &[f64], dt: f64, hz: f64) -> f64 {
+    let (a, b) = ft_c(s, dt, hz);
     a.hypot(b) * dt
 }
 
@@ -578,6 +658,240 @@ pub fn half_sine_ft(hz: f64, tc: f64) -> f64 {
     ((std::f64::consts::PI * hz * tc).cos() / den).abs()
 }
 
+/// Torsional modes of a thin ring of round section, `n ≥ 0`: the section
+/// twisting about the centreline,
+/// `f_n = (1/2πR)·√(G/ρ)·√(n² + EI/GJ)`, `EI/GJ = 1 + ν` for a round rod
+/// (Blevins, *Formulas for Natural Frequency and Mode Shape*, table 9-1).
+/// A round rod twisting about its own axis moves no air: these are heard
+/// only through the mount.
+pub fn ring_torsion_hz(n: usize, e: f64, nu: f64, rho: f64, big_r: f64) -> f64 {
+    let g = e / (2.0 * (1.0 + nu));
+    ((n * n) as f64 + 1.0 + nu).sqrt() * (g / rho).sqrt() / (2.0 * std::f64::consts::PI * big_r)
+}
+
+// ---- the rim's mount -------------------------------------------------------------
+
+/// The rim unit on its seat: a breakaway rim's hinge, reduced to one degree
+/// of freedom at the rim's front (the tip), where the rules put the load.
+///
+/// `x` is the tip's drop (m, down positive). The seat is at `x = 0` and a
+/// travel stop at `x = gap`; both are steel on steel, Hertzian,
+/// `F = K·δ^{3/2}`, with Hunt–Crossley loss `F(1 + 3(1−e)δ̇/(2v₀))` so a
+/// knock at `v₀` leaves at `≈ e·v₀`. Between them the unit is a mass on the
+/// breakaway spring: `m·ẍ = F_ball − preload − k·x − c·ẋ ± contacts`.
+///
+/// **What the rules make of it.** NCAA and NFHS want a breakaway ring that
+/// does not move until a *static* 230 lbf (1023 N) hangs on its front, and
+/// that returns at once when it is let go (Draper's 503581 submittal quotes
+/// the rule; its release is adjustable from 160 to 230 lbf). That is
+/// `preload`: the spring's net hold at the tip, gravity included, because
+/// that is what the release test measures. A **positive-lock** rim is
+/// therefore shut against its seat for any load under the release — and a
+/// ball on a rim, a soft 620 g spring, peaks at 150–300 N. So on a shot the
+/// seat never opens, nothing knocks, and this oscillator says so: its only
+/// output is knocks, and it makes none. It knocks on a dunk, a hang, a
+/// worn or slack rim (`preload` small, `gap` open), which is what it is for.
+#[derive(Clone, Copy, Debug)]
+pub struct Rattle {
+    /// The rim unit's moment of inertia about the hinge over the tip's lever²
+    /// (kg).
+    pub m: f64,
+    /// The breakaway spring's rate at the tip (N/m).
+    pub k: f64,
+    /// Net hold on the seat at the tip (N): the release load.
+    pub preload: f64,
+    /// Travel from the seat to the stop under it (m).
+    pub gap: f64,
+    /// Hertz constant `(4/3)E*√R` of the seat's contact (N/m^{3/2}).
+    pub hertz: f64,
+    /// Coefficient of restitution of a knock.
+    pub e: f64,
+    /// Damping ratio of the unit on its spring.
+    pub zeta: f64,
+}
+
+/// One knock: steel meeting steel after a separation.
+#[derive(Clone, Debug)]
+pub struct Knock {
+    /// When it began, from the ball's first touch (s).
+    pub t: f64,
+    /// Closing speed (m/s).
+    pub speed: f64,
+    /// Contact force (N), `dt` apart, from touch to release.
+    pub force: Vec<f64>,
+    pub dt: f64,
+}
+
+impl Knock {
+    pub fn impulse(&self) -> f64 {
+        self.force.iter().sum::<f64>() * self.dt
+    }
+
+    pub fn duration(&self) -> f64 {
+        self.force.len() as f64 * self.dt
+    }
+}
+
+/// What a [`Rattle`] did under one drive.
+#[derive(Clone, Debug, Default)]
+pub struct RattleRun {
+    pub knocks: Vec<Knock>,
+    /// The largest mechanical energy the unit held (J), the work the drive
+    /// did on it (J), and the most the energy ever stood above what it
+    /// started with plus the work done so far (J) — which a passive joint
+    /// keeps at zero, to the integrator's error.
+    pub max_energy: f64,
+    pub work: f64,
+    pub excess: f64,
+    /// How far the tip lifted off its seat (m); 0 if it never did.
+    pub max_lift: f64,
+}
+
+impl Rattle {
+    /// The seat's and the stop's force at `x`, moving at `v`, with
+    /// `v0 = (seat, stop)` the closing speeds their contacts began at.
+    fn contact(&self, x: f64, v: f64, v0: (f64, f64)) -> (f64, f64) {
+        let hc = |d: f64, rate: f64, v_in: f64| {
+            if d <= 0.0 {
+                return 0.0;
+            }
+            let loss = if v_in > 1e-9 { 1.5 * (1.0 - self.e) * rate / v_in } else { 0.0 };
+            (self.hertz * d.powf(1.5) * (1.0 + loss)).max(0.0)
+        };
+        // the seat pushes down (+x) when x < 0; the stop pushes up when x > gap
+        (hc(-x, -v, v0.0), hc(x - self.gap, v, v0.1))
+    }
+
+    /// The unit's energy: motion, spring (the preload is a constant force,
+    /// so its potential is linear), and what is stored in the contacts.
+    pub fn energy(&self, x: f64, v: f64) -> f64 {
+        let hz = |d: f64| if d > 0.0 { 0.4 * self.hertz * d.powf(2.5) } else { 0.0 };
+        0.5 * self.m * v * v + self.preload * x + 0.5 * self.k * x * x + hz(-x) + hz(x - self.gap)
+    }
+
+    /// Where it rests unloaded: pressed into the seat by the preload, or, if
+    /// the preload is negative (the rim's weight wins), on the stop.
+    pub fn rest(&self) -> f64 {
+        if self.preload >= 0.0 {
+            -(self.preload / self.hertz).powf(2.0 / 3.0)
+        } else {
+            // the stop carries −preload − k·gap (≥ 0 when the spring is weak)
+            self.gap + ((-self.preload - self.k * self.gap).max(0.0) / self.hertz).powf(2.0 / 3.0)
+        }
+    }
+
+    /// Integrate under `drive` (N at the tip, down positive, samples
+    /// `drive_dt` apart), then for `tail` seconds more. Semi-implicit Euler
+    /// at `step`, which must resolve a Hertzian knock (≪ its ~0.3 ms).
+    pub fn run(&self, drive: &[f64], drive_dt: f64, tail: f64, step: f64) -> RattleRun {
+        let f_at = |t: f64| {
+            let i = t / drive_dt;
+            let k = i.floor() as usize;
+            if k + 1 >= drive.len() {
+                return 0.0;
+            }
+            let u = i - k as f64;
+            drive[k] * (1.0 - u) + drive[k + 1] * u
+        };
+        let t_drive = drive.len() as f64 * drive_dt;
+        let c = 2.0 * self.zeta * (self.k * self.m).sqrt();
+        let (mut x, mut v) = (self.rest(), 0.0_f64);
+        let (s0, t0) = self.contact(x, v, (0.0, 0.0));
+        let mut touching = (s0 > 0.0, t0 > 0.0);
+        let mut v_in = (0.0, 0.0);
+        let e0 = self.energy(x, v);
+        let mut out = RattleRun { max_energy: e0, ..Default::default() };
+        let mut open: [Option<Knock>; 2] = [None, None];
+        let mut t = 0.0;
+        let accel = |x: f64, v: f64, fb: f64, v_in: (f64, f64)| {
+            let (seat, stop) = self.contact(x, v, v_in);
+            (fb - self.preload - self.k * x - c * v + seat - stop) / self.m
+        };
+        while t < t_drive + tail {
+            // velocity Verlet, the velocity-dependent forces taken at the
+            // half step
+            let fb = f_at(t + 0.5 * step);
+            let a0 = accel(x, v, f_at(t), v_in);
+            let dx = v * step + 0.5 * a0 * step * step;
+            x += dx;
+            let v_half = v + 0.5 * a0 * step;
+            let a1 = accel(x, v_half, f_at(t + step), v_in);
+            v = v_half + 0.5 * a1 * step;
+            out.work += fb * dx;
+            t += step;
+            out.max_lift = out.max_lift.max(x);
+            let (seat, stop) = self.contact(x, v, v_in);
+            for (s, (now, speed)) in [(seat > 0.0, -v), (stop > 0.0, v)].into_iter().enumerate() {
+                let was = if s == 0 { touching.0 } else { touching.1 };
+                if now && !was {
+                    // a new contact after a separation: a knock
+                    if s == 0 { v_in.0 = speed.max(0.0) } else { v_in.1 = speed.max(0.0) }
+                    open[s] = Some(Knock { t, speed: speed.max(0.0), force: Vec::new(), dt: step });
+                }
+                let f = if s == 0 { seat } else { stop };
+                // a knock ends when the steel parts, or when it has come
+                // back down to what the joint carries at rest: the unit
+                // has landed and stays
+                let landed = open[s].as_ref().is_some_and(|k| {
+                    let peak = k.force.iter().fold(0.0, |p: f64, v| p.max(*v));
+                    speed < 0.0 && f <= 1.2 * self.preload.abs() + 1e-3 * peak
+                });
+                if !now || landed {
+                    if let Some(k) = open[s].take() {
+                        out.knocks.push(k);
+                    }
+                }
+                if let Some(k) = &mut open[s] {
+                    k.force.push(f);
+                }
+            }
+            touching = (seat > 0.0, stop > 0.0);
+            let e = self.energy(x, v);
+            out.max_energy = out.max_energy.max(e);
+            out.excess = out.excess.max(e - e0 - out.work);
+            if t > t_drive && open.iter().all(Option::is_none) && v.abs() < 1e-5 && (touching.0 || touching.1) {
+                break;
+            }
+        }
+        out.knocks.extend(open.into_iter().flatten());
+        out.knocks.sort_by(|a, b| a.t.total_cmp(&b.t));
+        out
+    }
+}
+
+/// The rim's mount: the steel between the ring and the glass.
+#[derive(Clone, Debug)]
+pub struct RimMount {
+    /// The mounting plate the ring's braces are welded to, bolted through the
+    /// board: its plate modes.
+    pub flange: Bank,
+    /// The ring's torsional modes (heard through the mount only).
+    pub torsion: Vec<Mode>,
+    /// The breakaway hinge.
+    pub rattle: Rattle,
+    /// The hinge's x (m), and the tip's lever from it (m).
+    pub hinge_x: f64,
+    pub lever: f64,
+    /// Where the mount meets the board (m).
+    pub at: Vec3,
+    /// The ring's lowest mode (Hz): below it the ring carries a hit straight
+    /// to the board, above it only its own resonances do.
+    pub ring_hz: f64,
+}
+
+/// A ring mode's share of its energy that leaves through the mount per
+/// radian (**estimated**): half the 0.008 of mounting loss the rim carries,
+/// the other half going to the bolts' and the hinge's friction and the net.
+const RIM_COUPLING: f64 = 0.004;
+/// The tangential share of a rim hit's impulse, which twists the rod: the
+/// ball almost always slips on the rim (Okubo & Hubbard, *Dynamics of
+/// basketball–rim interactions*, Sports Eng. 7, 15 (2004)) at a cover
+/// friction of ~0.6, for part of the touch — 0.3 **estimated**.
+const RIM_TANGENTIAL: f64 = 0.3;
+/// How much of a knock on the hinge reaches the ring's modes: the ring is
+/// shaken from its root, not struck at an antinode (**estimated**).
+const RIM_BASE: f64 = 0.5;
+
 // ---- the banks -------------------------------------------------------------------
 
 /// What a contact struck, by the material of the root it belongs to.
@@ -656,6 +970,8 @@ pub struct Mode {
     pub decay: f64,
     /// Pa at 1 m per N·s, for a strike at an antinode with a zero-length pulse.
     pub gain: f64,
+    /// Modal mass (kg) at an antinode: a strike `J` there leaves `J²/2M`.
+    pub mass: f64,
     shape: Shape,
 }
 
@@ -696,6 +1012,8 @@ enum Panel {
     /// The pole, height `len`.
     Pole(f64),
     Ring,
+    /// Always struck at the same place.
+    At([f64; 2]),
 }
 
 impl Panel {
@@ -711,6 +1029,7 @@ impl Panel {
             Panel::Bench(len) => [frac(p.x, len), 0.5],
             Panel::Pole(len) => [0.5, (p.z / len).clamp(0.0, 1.0)],
             Panel::Ring => [0.5, 0.5],
+            Panel::At(uv) => uv,
         }
     }
 }
@@ -738,6 +1057,7 @@ fn plate_bank(a: f64, b: f64, h: f64, mat: audio::Material, loss: f64) -> Vec<Mo
                 hz,
                 decay: std::f64::consts::PI * hz * loss,
                 gain: radiated(sigma, a * b, 0.5, mass / 4.0),
+                mass: mass / 4.0,
                 shape: Shape::Plate(m, n),
             });
         }
@@ -755,6 +1075,8 @@ fn mech(name: &str) -> audio::Material {
 pub struct Voices {
     pub ball: BallVoice,
     pub banks: BTreeMap<Voice, Bank>,
+    /// The steel between the rim and the glass.
+    pub mount: RimMount,
 }
 
 impl Voices {
@@ -807,10 +1129,23 @@ impl Voices {
         );
 
         // The rim: a closed steel ring, `rim_rod` round, on the rod's
-        // centreline radius. Both bending families, n = 2..12. Steel loses
-        // η = 5×10⁻⁴; the bracket's bolts, the spring breakaway and the net's
-        // hooks add η ≈ 0.008 **estimated**, which leaves the n = 3 clang
-        // ringing ~0.6 s.
+        // centreline radius. Both bending families and the torsional one, to
+        // 10 kHz (n ≤ 13; the thin-ring formulas hold while a bending
+        // wavelength, 2πR/n ≥ 110 mm, is long against the 16 mm rod). Steel
+        // loses η = 5×10⁻⁴; the bracket's bolts, the spring breakaway and the
+        // net's hooks add η ≈ 0.008 **estimated**, which leaves the n = 3
+        // clang ringing ~0.6 s.
+        //
+        // **Two ways out.** A 16 mm rod is a line dipole, `σ ∝ (ka)³`: it
+        // barely radiates (σ = 0.008 at 1 kHz). But the ring is welded to its
+        // mount, and a share `RIM_COUPLING` of each mode's energy per radian
+        // leaves through it into the board — a tuning fork's stem on a table.
+        // Tempered glass 12 mm thick is past coincidence (σ → 1) above
+        // ~1 kHz, and of what the board is handed it radiates the fraction
+        // `η_rad/(η_rad + η_board)`, `η_rad = ρc·σ/(ρ_s·ω)`. So each ring mode
+        // radiates `W = ω·E·(η_rod + RIM_COUPLING·η_rad/(η_rad + η_board))`,
+        // at the ring's frequency and with the ring's decay: the partials of
+        // the clang come out of the glass. `p(1 m) = √(Wρc/4π)` as ever.
         let rim = mech("rim");
         let rod_d = mm("rim_rod_mm")?;
         let big_r = scene.hoop.rim_r + 0.5 * rod_d;
@@ -818,21 +1153,110 @@ impl Voices {
         let (_, rod_a) = rod(rod_d);
         let rim_mass = rim.rho * rod_a * 2.0 * std::f64::consts::PI * big_r;
         let rim_area = std::f64::consts::PI * rod_d * 2.0 * std::f64::consts::PI * big_r;
+        let board_share = |hz: f64| {
+            let w = 2.0 * std::f64::consts::PI * hz;
+            let eta_rad = Z_AIR * audio::radiation_efficiency(hz, bw * bh, bt, glass) / (glass.rho * bt * w);
+            eta_rad / (eta_rad + glass_loss)
+        };
+        // Pa at 1 m per (J·P̂) for a mode of modal mass `m_n` through the mount
+        let through_mount = |hz: f64, m_n: f64| {
+            let w = 2.0 * std::f64::consts::PI * hz;
+            (RIM_COUPLING * w * 0.5 * m_n * board_share(hz) * Z_AIR / (4.0 * std::f64::consts::PI)).sqrt() / m_n
+        };
+        const RIM_MAX_HZ: f64 = 10_000.0;
         let mut rim_modes = Vec::new();
-        for n in 2..=12 {
+        for n in 2..=20 {
             for hz in [
                 ring_in_plane_hz(n, rim.e, rim.rho, rod_d, big_r),
                 ring_out_of_plane_hz(n, rim.e, rim.nu, rim.rho, rod_d, big_r),
             ] {
+                if hz > RIM_MAX_HZ {
+                    continue;
+                }
+                let direct = radiated(rod_radiation(hz, 0.5 * rod_d), rim_area, std::f64::consts::FRAC_1_SQRT_2, 0.5 * rim_mass);
                 rim_modes.push(Mode {
                     hz,
                     decay: std::f64::consts::PI * hz * rim_loss,
-                    gain: radiated(rod_radiation(hz, 0.5 * rod_d), rim_area, std::f64::consts::FRAC_1_SQRT_2, 0.5 * rim_mass),
+                    gain: direct.hypot(through_mount(hz, 0.5 * rim_mass)),
+                    mass: 0.5 * rim_mass,
                     shape: Shape::Uniform,
                 });
             }
         }
         rim_modes.sort_by(|x, y| x.hz.total_cmp(&y.hz));
+        // torsion: struck by the tangential share of the hit at the rod's
+        // surface, modal mass M/4 there (half of `ρI_p·L`, over `(d/2)²`)
+        let torsion: Vec<Mode> = (0..40)
+            .map(|n| ring_torsion_hz(n, rim.e, rim.nu, rim.rho, big_r))
+            .take_while(|&hz| hz <= RIM_MAX_HZ)
+            .map(|hz| Mode {
+                hz,
+                decay: std::f64::consts::PI * hz * rim_loss,
+                gain: RIM_TANGENTIAL * through_mount(hz, 0.25 * rim_mass),
+                mass: 0.25 * rim_mass,
+                shape: Shape::Uniform,
+            })
+            .collect();
+
+        // The mount. Draper's breakaway goal (503581 submittal): a 5/8 in
+        // rod ring on a 3/16 in steel mounting plate, 7 × 6 in, bolted
+        // through the board on a 5 × 5 in pattern, the ring carried on 1/4 in
+        // steel braces welded under it (**measured**, a spec sheet). The
+        // plate, simply supported (the bolts are near its corners), steel
+        // plus η = 0.02 for the bolted faces (**estimated**); a 180 mm plate
+        // is small against the wavelength and radiates as
+        // `radiation_efficiency` says, weakly below its ~2.5 kHz coincidence.
+        let steel = mech("steel");
+        let (fa, fb, fh) = (0.178, 0.152, 0.004_76);
+        let flange_loss = steel.loss + 0.02;
+        let flange = Bank {
+            voice: Voice::Rim,
+            name: "rim mount (3/16 in steel plate, 178 × 152, bolted)".into(),
+            modes: plate_bank(fa, fb, fh, steel, flange_loss),
+            loss: flange_loss,
+            law: Law::Flat(f64::INFINITY),
+            // the hinge seats near the plate's front edge
+            panel: Panel::At([0.5, 0.2]),
+        };
+        // The hinge, at the tip. The ring's moment of inertia about a hinge
+        // 50 mm off the board face (**estimated**), the braces and pivot
+        // plate near the hinge adding ~10 % (**estimated**), over the tip's
+        // lever². The spring rate: the release load again over the 30° of
+        // travel the rules allow, doubling the hold across it (**estimated**;
+        // no spring rate is published). Hertz: steel on steel, `E* =
+        // E/2(1−ν²)`, on a 10 mm effective radius (a bolt head, the edge of
+        // a seated plate; **estimated**), restitution 0.6 (**estimated**),
+        // the unit's own rocking at ζ = 2.6 % (the rim-and-board modes
+        // measured by impact hammer at West Point, *Modes of vibration in
+        // basketball rims and backboards and the energy rebound testing
+        // device*, Vibration 6(4), 45 (2023): 23.6 and 33.1 Hz at ζ 2.7 and
+        // 2.6 %).
+        let board_x = mm("board_x_mm")?;
+        let hinge_x = board_x - 0.05;
+        let ring_cx = board_x - mm("rim_offset_mm")?;
+        let lever = hinge_x - (ring_cx - big_r);
+        let d_c = hinge_x - ring_cx;
+        let inertia = 1.1 * rim_mass * (d_c * d_c + 0.5 * big_r * big_r);
+        let release = 230.0 * 4.448_222;
+        let e_star = steel.e / (2.0 * (1.0 - steel.nu * steel.nu));
+        let rattle = Rattle {
+            m: inertia / (lever * lever),
+            k: release / (lever * std::f64::consts::FRAC_PI_6),
+            preload: release,
+            gap: lever * std::f64::consts::FRAC_PI_6,
+            hertz: 4.0 / 3.0 * e_star * 0.01_f64.sqrt(),
+            e: 0.6,
+            zeta: 0.026,
+        };
+        let mount = RimMount {
+            flange,
+            torsion,
+            rattle,
+            hinge_x,
+            lever,
+            at: Vec3::new(board_x, 0.0, mm("rim_z_mm")? - 0.5 * rod_d),
+            ring_hz: ring_out_of_plane_hz(2, rim.e, rim.nu, rim.rho, rod_d, big_r),
+        };
         banks.insert(
             Voice::Rim,
             Bank {
@@ -861,6 +1285,7 @@ impl Voices {
                     hz,
                     decay: std::f64::consts::PI * hz * pole_loss,
                     gain: radiated(rod_radiation(hz, ro), 2.0 * std::f64::consts::PI * ro * len, 0.6, 0.25 * rho_a * len),
+                    mass: 0.25 * rho_a * len,
                     shape: Shape::Cantilever(cantilever_beta(n)),
                 }
             })
@@ -939,6 +1364,7 @@ impl Voices {
                 hz: m.hz,
                 decay: std::f64::consts::PI * m.hz * bench_loss,
                 gain: radiated(audio::radiation_efficiency(m.hz, pl * pw, pt, oak), pl * pw, 0.6, 0.25 * oak.rho * pl * pw * pt),
+                mass: 0.25 * oak.rho * pl * pw * pt,
                 shape: Shape::FreeBar(m.beta_l),
             })
             .collect();
@@ -954,7 +1380,7 @@ impl Voices {
             },
         );
 
-        Ok(Self { ball: BallVoice::new(scene.ball_r, scene.ball_mass), banks })
+        Ok(Self { ball: BallVoice::new(scene.ball_r, scene.ball_mass), banks, mount })
     }
 
     /// The modal tables, one line per voice.
@@ -980,6 +1406,21 @@ impl Voices {
             let v: Vec<(f64, f64)> = bank.modes.iter().take(8).map(|m| (m.hz, m.t60())).collect();
             out.push(format!("{:<48} {}", bank.name, fmt(&v)));
         }
+        let m = &self.mount;
+        let v: Vec<(f64, f64)> = m.flange.modes.iter().take(8).map(|m| (m.hz, m.t60())).collect();
+        out.push(format!("{:<48} {}", m.flange.name, fmt(&v)));
+        let v: Vec<(f64, f64)> = m.torsion.iter().take(8).map(|m| (m.hz, m.t60())).collect();
+        out.push(format!("{:<48} {}", "rim torsion (through the mount only)", fmt(&v)));
+        let r = &m.rattle;
+        out.push(format!(
+            "rim hinge: {:.2} kg at the tip, {:.0} N/m spring, {:.0} N hold (230 lbf release), {:.0} mm travel, Hertz {:.2e} N/m^1.5, e {:.1}",
+            r.m,
+            r.k,
+            r.preload,
+            r.gap * 1e3,
+            r.hertz,
+            r.e
+        ));
         out
     }
 }
@@ -1518,32 +1959,98 @@ pub struct Track {
 
 /// Coupling of a rim hit into the board and the pole through the bracket:
 /// the fraction of the rim's impulse the bracket hands on (**estimated**).
+/// It is a quasi-static path: below the ring's lowest mode the ring is a
+/// stiff lever and passes the hit along; above it, it isolates, and only
+/// its own resonances get through (the mount path of each ring mode).
 const BRACKET: f64 = 0.3;
+
+/// A run of tones that starts `delay` after the impact, each rising over
+/// `attack` (the length of the force that drives it).
+#[derive(Clone, Debug)]
+struct Strand {
+    delay: f64,
+    attack: f64,
+    tones: Vec<Tone>,
+}
+
+/// Ring `modes`, struck at `uv`, with `drive(f)` the strike's spectrum
+/// (N·s). Returns the energy the strike left in them (J).
+fn strike(out: &mut Vec<Tone>, modes: &[Mode], uv: [f64; 2], drive: &dyn Fn(f64) -> f64) -> f64 {
+    let mut energy = 0.0;
+    for m in modes {
+        let j = drive(m.hz) * m.shape.at(uv);
+        out.push(Tone { hz: m.hz, decay: m.decay, amp: j * m.gain });
+        energy += 0.5 * j * j / m.mass;
+    }
+    energy
+}
+
+/// What the hinge's knocks ring: each is steel on steel between the rim
+/// unit and its mounting plate, so the plate and the glass it is bolted to
+/// take the whole force, the pole the bracket's share, and the ring is
+/// shaken from its root (`RIM_BASE`).
+///
+/// **Energy.** The Hertz force is computed against a rigid seat, and a
+/// 0.2 ms pulse summed over hundreds of plate modes each taking `J²/2M`
+/// would leave more energy in the structure than the knock had. It cannot:
+/// what the structure takes is at most what the knock lost,
+/// `(1 − e²)·½mv²`. When the modal sum asks for more, every tone of the
+/// knock is scaled down to that budget.
+fn knock_strands(voices: &Voices, knocks: &[Knock]) -> Vec<Strand> {
+    let mount = &voices.mount;
+    let glass = &voices.banks[&Voice::Glass];
+    let pole = &voices.banks[&Voice::Stanchion];
+    let ring = &voices.banks[&Voice::Rim];
+    knocks
+        .iter()
+        .map(|k| {
+            let mut tones = Vec::new();
+            let knock = |hz: f64| ft(&k.force, k.dt, hz);
+            let mut e = strike(&mut tones, &mount.flange.modes, mount.flange.panel.uv(mount.at), &knock);
+            e += strike(&mut tones, &glass.modes, glass.panel.uv(mount.at), &knock);
+            e += strike(&mut tones, &pole.modes, pole.panel.uv(mount.at), &|hz| BRACKET * knock(hz));
+            e += strike(&mut tones, &ring.modes, [0.5, 0.5], &|hz| RIM_BASE * knock(hz));
+            let r = &mount.rattle;
+            let budget = (1.0 - r.e * r.e) * 0.5 * r.m * k.speed * k.speed;
+            let cap = (budget / e.max(1e-30)).sqrt().min(1.0);
+            let tones = tones.into_iter().map(|t| Tone { amp: t.amp * cap, ..t }).collect();
+            Strand { delay: k.t, attack: k.duration(), tones }
+        })
+        .collect()
+}
 
 /// The tones one impact rings, grouped by where they come from.
 ///
 /// The contact law sets the colour and the rollout the level: the integrated
 /// [`Squash`] is elastic (impulse `2mv`), the rollout's impulse is
 /// `(1+e)mv`, and everything is scaled by the rollout's.
-fn tones_of(voices: &Voices, imp: &Impact) -> (f64, Vec<Tone>, Vec<Tone>) {
+fn tones_of(voices: &Voices, imp: &Impact) -> (f64, Vec<Tone>, Vec<Strand>) {
     let bank = &voices.banks[&imp.voice];
     let sq = voices.ball.squash(imp.speed, bank.law);
     let scale = imp.impulse / sq.impulse().max(1e-12);
     let ball: Vec<Tone> = voices.ball.ring(&sq).into_iter().map(|t| Tone { amp: t.amp * scale, ..t }).collect();
-    let mut structure = Vec::new();
-    let mut strike = |b: &Bank, gain: f64| {
-        let uv = b.panel.uv(imp.at);
-        for m in &b.modes {
-            let amp = gain * imp.impulse * sq.spectrum_at(m.hz) * m.shape.at(uv) * m.gain;
-            structure.push(Tone { hz: m.hz, decay: m.decay, amp });
-        }
-    };
-    strike(bank, 1.0);
+    let mut main = Vec::new();
+    let hit = |hz: f64| imp.impulse * sq.drive_at(hz);
+    strike(&mut main, &bank.modes, bank.panel.uv(imp.at), &hit);
+    let mut strands = Vec::new();
     if imp.voice == Voice::Rim {
-        strike(&voices.banks[&Voice::Glass], BRACKET);
-        strike(&voices.banks[&Voice::Stanchion], BRACKET);
+        let mount = &voices.mount;
+        strike(&mut main, &mount.torsion, [0.5, 0.5], &hit);
+        let pass = |hz: f64| BRACKET * hit(hz) / (1.0 + (hz / mount.ring_hz).powi(4)).sqrt();
+        let glass = &voices.banks[&Voice::Glass];
+        let pole = &voices.banks[&Voice::Stanchion];
+        strike(&mut main, &glass.modes, glass.panel.uv(mount.at), &pass);
+        strike(&mut main, &pole.modes, pole.panel.uv(mount.at), &pass);
+        strike(&mut main, &mount.flange.modes, mount.flange.panel.uv(mount.at), &pass);
+
+        // the hinge: the ball's force, down and at the tip, drives it
+        let arm = ((mount.hinge_x - imp.at.x) / mount.lever).clamp(0.0, 1.0);
+        let drive: Vec<f64> = sq.force.iter().map(|f| f * scale * imp.normal.z * arm).collect();
+        let run = mount.rattle.run(&drive, sq.dt, 0.3, 1.0 / (16.0 * SR));
+        strands.extend(knock_strands(voices, &run.knocks));
     }
-    (sq.tc, ball, structure)
+    strands.insert(0, Strand { delay: 0.0, attack: sq.tc, tones: main });
+    (sq.tc, ball, strands)
 }
 
 /// Render what the rollout heard, for a listener that may move.
@@ -1581,9 +2088,11 @@ pub fn render_track(
         if start >= n {
             continue;
         }
-        let (tc, ball, structure) = tones_of(voices, imp);
+        let (tc, ball, strands) = tones_of(voices, imp);
         bus(imp.centre, imp.t, &mut |b| ring_into(b, start, &ball, tc));
-        bus(imp.at, imp.t, &mut |b| ring_into(b, start, &structure, tc));
+        for s in &strands {
+            bus(imp.at, imp.t, &mut |b| ring_into(b, start + (s.delay * SR) as usize, &s.tones, s.attack));
+        }
     }
     if let Some(&(t_peak, _)) = heard.net.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
         bus(heard.net_at, t_peak, &mut |b| swish_into(b, &heard.net, NET_EFFICIENCY));
@@ -1633,11 +2142,13 @@ pub fn render_dry(voices: &Voices, impacts: &[Impact], duration: f64, ball_only:
     let n = (duration * SR) as usize;
     let mut out = vec![0.0; n];
     for imp in impacts {
-        let (tc, ball, structure) = tones_of(voices, imp);
+        let (tc, ball, strands) = tones_of(voices, imp);
         let start = (imp.t * SR) as usize;
         ring_into(&mut out, start, &ball, tc);
         if !ball_only {
-            ring_into(&mut out, start, &structure, tc);
+            for s in &strands {
+                ring_into(&mut out, start + (s.delay * SR) as usize, &s.tones, s.attack);
+            }
         }
     }
     out
@@ -1850,6 +2361,179 @@ fn elite_knobs(json: &str, cell: usize) -> Option<Vec<(String, f64)>> {
     )
 }
 
+/// The A-weighting curve (IEC 61672), as a linear amplitude gain.
+fn a_weight(f: f64) -> f64 {
+    let f2 = f * f;
+    let ra = 12194.0_f64.powi(2) * f2 * f2
+        / ((f2 + 20.6_f64.powi(2)) * ((f2 + 107.7_f64.powi(2)) * (f2 + 737.9_f64.powi(2))).sqrt() * (f2 + 12194.0_f64.powi(2)));
+    ra * 10.0_f64.powf(2.0 / 20.0)
+}
+
+/// A dry sound at 1 m, measured: the loudest 25 ms A-weighted frame (dB re
+/// 20 µPa), the A-weighted exposure of the whole of it (dB re 20 µPa²·s),
+/// the A-weighted level 200–400 ms in (the tail), the share of the first
+/// 100 ms's energy in 1–6 kHz, and how long the 1–6 kHz band takes to fall
+/// 30 dB from its first frame (s, doubled to a T60).
+pub struct Loudness {
+    pub la_max: f64,
+    pub lae: f64,
+    pub la_tail: f64,
+    pub peak_pa: f64,
+    pub band_share: f64,
+    pub band_t60: f64,
+}
+
+pub fn loudness(x: &[f64]) -> Loudness {
+    let n = (0.025 * SR) as usize;
+    let fft = FftPlanner::new().plan_fft_forward(n);
+    let mut la_max = f64::NEG_INFINITY;
+    let (mut exposure, mut tail) = (0.0, 0.0);
+    let mut band = Vec::new();
+    let (mut e_all, mut e_band) = (0.0, 0.0);
+    for (fi, chunk) in x.chunks(n).enumerate() {
+        let mut buf: Vec<Complex<f64>> = (0..n).map(|i| Complex::new(chunk.get(i).copied().unwrap_or(0.0), 0.0)).collect();
+        fft.process(&mut buf);
+        let (mut ea, mut eb, mut e) = (0.0, 0.0, 0.0);
+        for (k, c) in buf.iter().enumerate().take(n / 2).skip(1) {
+            let f = k as f64 * SR / n as f64;
+            let p = c.norm_sqr();
+            ea += p * a_weight(f).powi(2);
+            e += p;
+            if (1000.0..6000.0).contains(&f) {
+                eb += p;
+            }
+        }
+        // Parseval: mean square = 2Σ|X|²/n² over the positive bins
+        let ms = 2.0 * ea / (n * n) as f64;
+        la_max = la_max.max(10.0 * (ms / 4e-10).max(1e-30).log10());
+        exposure += ms * 0.025;
+        if (8..16).contains(&fi) {
+            tail += ms / 8.0;
+        }
+        band.push(eb);
+        if fi < 4 {
+            e_all += e;
+            e_band += eb;
+        }
+    }
+    let b0 = band.iter().copied().take(4).fold(0.0, f64::max);
+    let i0 = band.iter().position(|&b| b == b0).unwrap_or(0);
+    let t30 = band.iter().skip(i0).position(|&b| b < b0 * 1e-3).map(|k| k as f64 * 0.025).unwrap_or(f64::NAN);
+    let db = |v: f64| 10.0 * (v / 4e-10).max(1e-30).log10();
+    Loudness {
+        la_max,
+        lae: db(exposure),
+        la_tail: db(tail),
+        peak_pa: x.iter().fold(0.0, |p: f64, v| p.max(v.abs())),
+        band_share: e_band / e_all.max(1e-30),
+        band_t60: 2.0 * t30,
+    }
+}
+
+/// `kosm run court --sound --rim`: the rim, studied. Sweeps the free throw's
+/// speed for a shot that rattles in and one that clangs out, and writes each
+/// one's track (in the room), its dry sound at 1 m, their spectrograms, and
+/// every impact's loudness against the floor's.
+fn rim_study(out: &Path, base: &Built, gym: &GymAcoustics, listener: &dyn Fn(f64) -> Listener, voices: &Voices) -> anyhow::Result<()> {
+    let mut picked: Vec<(String, f64)> = Vec::new();
+    let mut s = 7.0;
+    while s < 8.2 && picked.len() < 2 {
+        let sc = CourtScene::of(base.with(&[("shot_speed", s), ("n_balls", 0.0)])?)?;
+        let (heard, court) = listen(&sc, true, 3.0)?;
+        let rims = heard.impacts.iter().filter(|i| i.voice == Voice::Rim).count();
+        let kind = if court.made_at.is_some() { "rim_in" } else { "rim_out" };
+        if rims > 0 && !picked.iter().any(|(k, _)| k == kind) {
+            picked.push((kind.to_string(), s));
+        }
+        s += 0.02;
+    }
+    for (kind, s) in picked {
+        let sc = CourtScene::of(base.with(&[("shot_speed", s), ("n_balls", 0.0)])?)?;
+        let (heard, court) = listen(&sc, true, 4.0)?;
+        println!(
+            "rim    {kind}: shot_speed {s:.2} m/s, {}",
+            court.made_at.map(|t| format!("made at {t:.2} s")).unwrap_or_else(|| "missed".into())
+        );
+        for i in &heard.impacts {
+            let dry = render_dry(voices, &[Impact { t: 0.0, ..*i }], 1.5, false);
+            let l = loudness(&dry);
+            println!(
+                "rim      {:<9} @{:.3} s  {:4.2} m/s  J {:.3} N·s   at 1 m: LAmax(25 ms) {:5.1} dB  LAE {:5.1} dB  LA 0.2–0.4 s {:5.1} dB  peak {:.3} Pa  1–6 kHz share {:4.1} %  1–6 kHz T60 {:.2} s",
+                i.voice.name(),
+                i.t,
+                i.speed,
+                i.impulse,
+                l.la_max,
+                l.lae,
+                l.la_tail,
+                l.peak_pa,
+                100.0 * l.band_share,
+                l.band_t60
+            );
+        }
+        for i in heard.impacts.iter().filter(|i| i.voice == Voice::Rim) {
+            let m = &voices.mount;
+            let sq = voices.ball.squash(i.speed, Law::Rod(0.016));
+            let arm = ((m.hinge_x - i.at.x) / m.lever).clamp(0.0, 1.0);
+            let drive: Vec<f64> = sq.force.iter().map(|f| f * i.impulse / sq.impulse() * i.normal.z * arm).collect();
+            let run = m.rattle.run(&drive, sq.dt, 0.3, 1.0 / (16.0 * SR));
+            println!(
+                "rim      the hinge under the {:.3} s hit: peak {:.0} N at the tip ({:.0} % out along the lever) against a {:.0} N release; lifted {:.2} mm; {} knocks",
+                i.t,
+                drive.iter().fold(0.0, |p: f64, v| p.max(*v)),
+                100.0 * arm,
+                m.rattle.preload,
+                1e3 * run.max_lift,
+                run.knocks.len()
+            );
+        }
+        let dry = render_dry(voices, &heard.impacts, 4.0, false);
+        let peak = dry.iter().fold(1e-12, |p: f64, v| p.max(v.abs()));
+        let st: Vec<f32> = dry.iter().flat_map(|v| [(0.891 * v / peak) as f32; 2]).collect();
+        room::write_wav_stereo(&out.join(format!("{kind}_dry.wav")), &st, SR)?;
+        spectrogram_png(&dry, &out.join(format!("{kind}_dry_spectrogram.png")))?;
+        let track = render_track(voices, gym, &heard, listener, 4.0 + gym.sabine());
+        write_outputs(&kind, out, &track, &heard)?;
+    }
+
+    // and what the hinge is for: a dunk pulling on the front of the rim,
+    // 1.3 kN for 0.3 s (**estimated**: a 90 kg player's weight and the pull
+    // of the landing), then let go
+    let m = &voices.mount;
+    let dt = 1e-4;
+    let hang: Vec<f64> = (0..3000).map(|k| 1300.0 * (std::f64::consts::PI * k as f64 / 3000.0).sin()).collect();
+    let run = m.rattle.run(&hang, dt, 0.5, 1.0 / (16.0 * SR));
+    println!(
+        "rim    a dunk's pull, 1.3 kN × 0.3 s at the tip: lifted {:.1} mm, {} knocks: {}",
+        1e3 * run.max_lift,
+        run.knocks.len(),
+        run.knocks
+            .iter()
+            .take(6)
+            .map(|k| format!("{:.1} ms {:.2} m/s {:.3} N·s over {:.2} ms", 1e3 * k.t, k.speed, k.impulse(), 1e3 * k.duration()))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
+    let n = (1.5 * SR) as usize;
+    let mut dry = vec![0.0; n];
+    for s in knock_strands(voices, &run.knocks) {
+        ring_into(&mut dry, (s.delay * SR) as usize, &s.tones, s.attack);
+    }
+    let l = loudness(&dry[((run.knocks.first().map(|k| k.t).unwrap_or(0.0)) * SR) as usize..]);
+    println!(
+        "rim      the knocks alone at 1 m: LAmax(25 ms) {:.1} dB  LAE {:.1} dB  peak {:.3} Pa  1–6 kHz share {:.1} %",
+        l.la_max,
+        l.lae,
+        l.peak_pa,
+        100.0 * l.band_share
+    );
+    let peak = dry.iter().fold(1e-12, |p: f64, v| p.max(v.abs()));
+    let st: Vec<f32> = dry.iter().flat_map(|v| [(0.891 * v / peak) as f32; 2]).collect();
+    room::write_wav_stereo(&out.join("hang_knocks_dry.wav"), &st, SR)?;
+    spectrogram_png(&dry, &out.join("hang_knocks_dry_spectrogram.png"))?;
+    Ok(())
+}
+
 /// `kosm run court --sound [--elites elites.json --cells 79,137] [--mux clip.mp4]`
 pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     let out = args.out().to_path_buf();
@@ -1885,6 +2569,9 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     );
 
     let fixed = move |_t: f64| listener;
+    if args.flag("rim") {
+        return rim_study(&out, &base, &gym, &fixed, &voices);
+    }
     if let Some(path) = args.value("elites") {
         let json = std::fs::read_to_string(path)?;
         let cells: Vec<usize> = args
@@ -1924,7 +2611,8 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     // the loudest partial of each half, in Pa at 1 m: how the voices stand
     let loudest = |v: &[Tone]| v.iter().fold((0.0, 0.0), |b, t| if t.amp.abs() > b.1 && t.hz > AUDIBLE.0 { (t.hz, t.amp.abs()) } else { b });
     for i in &heard.impacts {
-        let (tc, ball, structure) = tones_of(&voices, i);
+        let (tc, ball, strands) = tones_of(&voices, i);
+        let structure: Vec<Tone> = strands.into_iter().flat_map(|s| s.tones).collect();
         let (bf, ba) = loudest(&ball);
         let (sf, sa) = loudest(&structure);
         println!(
@@ -2065,6 +2753,94 @@ mod tests {
         assert!(rod.spectrum_at(800.0) > half_sine_ft(800.0, rod.tc));
     }
 
+    fn regulation() -> Rattle {
+        let scene = CourtScene::bundled().unwrap();
+        Voices::of(&scene).unwrap().mount.rattle
+    }
+
+    fn half_sine(peak: f64, len: f64, dt: f64) -> Vec<f64> {
+        let n = (len / dt) as usize;
+        (0..=n).map(|k| peak * (std::f64::consts::PI * k as f64 / n as f64).sin()).collect()
+    }
+
+    #[test]
+    fn a_regulation_rim_stays_shut_under_a_ball() {
+        // the release is the rules' 230 lbf, and a ball on the rim is a soft
+        // spring that peaks at a few hundred newtons: the seat never opens
+        let r = regulation();
+        assert!((r.preload - 1023.1).abs() < 0.5, "{}", r.preload);
+        let run = r.run(&half_sine(400.0, 0.041, 1e-5), 1e-5, 0.2, 1.0 / (16.0 * SR));
+        assert!(run.knocks.is_empty(), "{} knocks", run.knocks.len());
+        assert!(run.max_lift <= 0.0, "lifted {}", run.max_lift);
+    }
+
+    #[test]
+    fn knocks_come_only_past_the_gap() {
+        // over a sweep of loads, a knock happens exactly when the tip left
+        // its seat, and every knock is a short, stiff, positive pulse
+        let r = regulation();
+        for peak in [200.0, 800.0, 1000.0, 1200.0, 1800.0, 3000.0] {
+            let run = r.run(&half_sine(peak, 0.25, 1e-4), 1e-4, 0.5, 1.0 / (16.0 * SR));
+            assert_eq!(run.knocks.is_empty(), run.max_lift <= 0.0, "{peak} N: lift {} knocks {}", run.max_lift, run.knocks.len());
+            assert_eq!(run.knocks.is_empty(), peak < r.preload, "{peak} N");
+            for k in &run.knocks {
+                assert!(k.force.iter().all(|f| *f >= 0.0));
+                assert!(k.duration() < 2e-3, "{peak} N: a {} ms knock", k.duration() * 1e3);
+                assert!(k.speed > 0.0 && k.impulse() > 0.0);
+            }
+        }
+        // a slack rim (no hold, a millimetre of play) knocks under a ball
+        let slack = Rattle { preload: 20.0, gap: 1e-3, ..r };
+        let run = slack.run(&half_sine(300.0, 0.041, 1e-5), 1e-5, 0.3, 1.0 / (16.0 * SR));
+        assert!(!run.knocks.is_empty());
+        assert!(run.max_lift > 0.0);
+    }
+
+    #[test]
+    fn the_hinge_never_makes_energy() {
+        let r = regulation();
+        for (rattle, peak) in [(r, 1800.0), (Rattle { preload: 20.0, gap: 1e-3, ..r }, 300.0), (Rattle { e: 1.0, zeta: 0.0, ..r }, 1800.0)] {
+            let run = rattle.run(&half_sine(peak, 0.1, 1e-4), 1e-4, 0.5, 1.0 / (16.0 * SR));
+            // integrator error only: a microjoule against joules of work
+            assert!(run.excess < 1e-3 * run.work.abs().max(1e-3), "excess {} J of {} J", run.excess, run.work);
+            assert!(run.max_energy.is_finite());
+        }
+        // and with the losses on, once the drive has let go the knocks on the
+        // seat die away, each slower than the last
+        let run = r.run(&half_sine(1800.0, 0.25, 1e-4), 1e-4, 0.5, 1.0 / (16.0 * SR));
+        let seat: Vec<f64> = run.knocks.iter().filter(|k| k.t > 0.25).map(|k| k.speed).collect();
+        assert!(seat.len() >= 2, "{seat:?}");
+        assert!(seat.windows(2).all(|w| w[1] < w[0]), "{seat:?}");
+    }
+
+    #[test]
+    fn the_wall_slaps_and_the_rim_carries_it() {
+        let ball = BallVoice::new(0.12, 0.62);
+        let rod = ball.squash(5.0, Law::Rod(0.016));
+        // a sliver of the impulse, delivered in a third of a millisecond
+        let j: f64 = rod.slap.iter().sum();
+        assert!(j > 0.0 && j < 0.01 * rod.impulse(), "{j}");
+        assert!(rod.slap_dt * (rod.slap.len() as f64) < 1e-3);
+        // so it is most of the drive in the clang's band
+        for hz in [1500.0, 2000.0, 3000.0] {
+            assert!(rod.drive_at(hz) > 1.5 * rod.spectrum_at(hz), "{hz}: {} vs {}", rod.drive_at(hz), rod.spectrum_at(hz));
+        }
+        // a pad cushions it away
+        assert!(ball.squash(5.0, Law::Flat(2e3)).slap.iter().all(|j| *j == 0.0));
+        // and the ring's partials above a kilohertz leave through the glass
+        // more than through the thin rod's own surface
+        let scene = CourtScene::bundled().unwrap();
+        let voices = Voices::of(&scene).unwrap();
+        let rim = &voices.banks[&Voice::Rim];
+        assert!(rim.modes.last().unwrap().hz > 8_000.0 && rim.modes.last().unwrap().hz <= 10_000.0);
+        assert!(!voices.mount.torsion.is_empty());
+        let mass = mech("rim").rho * std::f64::consts::PI * 0.016_f64.powi(2) / 4.0 * 2.0 * std::f64::consts::PI * 0.2366;
+        let area = std::f64::consts::PI * 0.016 * 2.0 * std::f64::consts::PI * 0.2366;
+        let m = rim.modes.iter().find(|m| m.hz > 1000.0).unwrap();
+        let rod_only = radiated(rod_radiation(m.hz, 0.008), area, std::f64::consts::FRAC_1_SQRT_2, 0.5 * mass);
+        assert!(m.gain > 1.5 * rod_only, "{} Hz: {} vs {}", m.hz, m.gain, rod_only);
+    }
+
     #[test]
     fn the_ball_pings_near_a_kilohertz() {
         let scene = CourtScene::bundled().unwrap();
@@ -2130,3 +2906,4 @@ mod tests {
         assert!(x > y.abs(), "right ear lands at ({x}, {y})");
     }
 }
+
