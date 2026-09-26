@@ -53,6 +53,7 @@ vcad-kernel-gpu = { workspace = true, optional = true }
 vcad-kernel-math.workspace = true
 vcad-kernel-primitives.workspace = true
 kosm-scan = { path = "../kosm-scan", version = "0.0.1" }
+kosm-train = { path = "../kosm-train", version = "0.0.1" }
 image.workspace = true
 hound.workspace = true
 tang.workspace = true

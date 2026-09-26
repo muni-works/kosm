@@ -1528,6 +1528,7 @@ dependencies = [
  "kosm-registry",
  "kosm-render",
  "kosm-scan",
+ "kosm-train",
  "kosm-view",
  "phyz",
  "phyz-camera",

@@ -30,6 +30,7 @@ pub mod net;
 pub mod aim;
 pub mod bake;
 pub mod parts;
+pub mod trick;
 
 /// The court in a window, and the GPU tier behind it. `--view`.
 #[cfg(feature = "view")]
@@ -234,6 +235,8 @@ pub struct Court {
     q_pos: Vec<usize>,
     v_lin: Vec<usize>,
     prev_vz: Vec<f64>,
+    /// The shot has come up through the ring: whatever it does next is no basket.
+    from_below: bool,
 }
 
 impl Court {
@@ -324,6 +327,7 @@ impl Court {
             q_pos,
             v_lin,
             prev_vz: vec![0.0; n],
+            from_below: false,
         })
     }
 
@@ -401,9 +405,14 @@ impl Court {
         let before = self.shot_offset();
         self.sim.step_with_contacts(&self.model, &mut self.state, -10.0, &self.material);
         if let (Some(a), Some(b), None) = (before, self.shot_offset(), self.made_at) {
+            // up through the ring first (a shot from under the board can, and
+            // knock back down) is no basket
+            if a.z < 0.0 && b.z >= 0.0 && b.x.hypot(b.y) < self.hoop.rim_r + self.ball_r {
+                self.from_below = true;
+            }
             // through the hoop: the centre crossed the rim plane downward,
             // inside the ring, on this step
-            if a.z >= 0.0 && b.z < 0.0 && b.x.hypot(b.y) < self.hoop.rim_r {
+            if !self.from_below && a.z >= 0.0 && b.z < 0.0 && b.x.hypot(b.y) < self.hoop.rim_r {
                 self.made_at = Some(self.state.time);
             }
         }
@@ -655,6 +664,9 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
             args.value("spp").and_then(|v| v.parse().ok()).unwrap_or(4),
             args.flag("cpu"),
         );
+    }
+    if args.flag("trick") {
+        return trick::run(args);
     }
     // `--gpu`: the recording on the device; `--still T`: one frame at T s,
     // on the device with `--gpu`, else on the CPU tracer
