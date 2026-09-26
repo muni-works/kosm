@@ -43,7 +43,7 @@ fn court(name: &str) -> Option<Pbr> {
         "maple" => Pbr {
             diffuse_roughness: 0.55,
             clearcoat_roughness: 0.045,
-            ..p([0.52, 0.36, 0.19], 0.30, 0.85)
+            ..p([0.46, 0.27, 0.11], 0.30, 0.85)
         },
         // The backboard: real soda-lime glass. A full transmission lobe at
         // 1.52, so the ring's shadow and the wall behind carry through it the
@@ -103,11 +103,11 @@ fn court(name: &str) -> Option<Pbr> {
             specular: 0.35,
             ..p([0.03, 0.025, 0.02], 0.70, 0.0)
         },
-        // The lane, painted a team colour under the same lacquer as the maple.
+        // The lane, a deep navy under the same lacquer as the maple.
         "key" => Pbr {
             diffuse_roughness: 0.8,
             clearcoat_roughness: 0.05,
-            ..p([0.10, 0.18, 0.45], 0.40, 0.60)
+            ..p([0.025, 0.05, 0.17], 0.40, 0.60)
         },
         // Wall padding: vinyl over foam. Vinyl is a soft sheet with a low,
         // broad sheen off its texture, and it is the one thing in the gym with
@@ -119,12 +119,12 @@ fn court(name: &str) -> Option<Pbr> {
             specular: 0.45,
             ..p([0.10, 0.20, 0.52], 0.55, 0.10)
         },
-        // The floor beyond the maple: sealed concrete. Rough both ways, with
-        // just enough coat to be sealed rather than raw.
+        // The floor beyond the maple: dark sealed concrete. Rough both ways,
+        // with just enough coat to be sealed rather than raw.
         "floor" => Pbr {
             diffuse_roughness: 0.9,
             specular: 0.3,
-            ..p([0.46, 0.46, 0.45], 0.80, 0.05)
+            ..p([0.03, 0.03, 0.033], 0.80, 0.05)
         },
         // A net is nylon cord, which is fuzz: fibres standing off the strand
         // in every direction. Sheen is the whole material — it is why a net
@@ -136,16 +136,17 @@ fn court(name: &str) -> Option<Pbr> {
             specular: 0.25,
             ..p([0.86, 0.86, 0.83], 0.65, 0.0)
         },
-        // The room.
+        // The room, dark: an arena's walls and roof are there to fall away
+        // behind the lit court, not to be looked at.
         "wall" => Pbr {
             diffuse_roughness: 0.85,
             specular: 0.3,
-            ..p([0.56, 0.55, 0.51], 0.85, 0.0)
+            ..p([0.035, 0.035, 0.04], 0.85, 0.0)
         },
         "ceiling" => Pbr {
             diffuse_roughness: 0.9,
             specular: 0.2,
-            ..p([0.20, 0.20, 0.21], 0.90, 0.0)
+            ..p([0.04, 0.04, 0.045], 0.90, 0.0)
         },
         // The clerestory panes. Modelled as 20 mm boxes, which is thicker
         // than the pane they stand for, so they are `thin_walled`: the

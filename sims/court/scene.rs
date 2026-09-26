@@ -86,6 +86,41 @@ pub fn scene(params: &Params) -> anyhow::Result<Built> {
             board_bottom + 0.5 * board_h,
         ));
 
+        // the board's paint: a 2 in white border round the face and the
+        // shooter's square, 24 × 18 in outside, its bottom line level with the
+        // ring. Thin solids standing a hair off the glass, like the court's
+        // lines; they are what makes a clear board read as a board.
+        let board_line = b.param("board_line_mm", 51.0);
+        let square_w = b.param("square_w_mm", 610.0);
+        let square_h = b.param("square_h_mm", 457.0);
+        let board_paint_t = 1.0;
+        let face_x = board_x - 0.5 * board_paint_t;
+        let face_bar = |y: f64, z: f64, ly: f64, lz: f64| b.boxed(board_paint_t, ly, lz).at(face_x, y, z);
+        let frame = |w: f64, h: f64, z0: f64| {
+            face_bar(0.0, z0 + 0.5 * board_line, w, board_line)
+                .union(face_bar(0.0, z0 + h - 0.5 * board_line, w, board_line))
+                .union(face_bar(0.5 * (w - board_line), z0 + 0.5 * h, board_line, h - 2.0 * board_line))
+                .union(face_bar(-0.5 * (w - board_line), z0 + 0.5 * h, board_line, h - 2.0 * board_line))
+        };
+        b.body("board-paint")
+            .material("paint")
+            .decorative()
+            .add(frame(board_w, board_h, board_bottom))
+            .add(frame(square_w, square_h, rim_z));
+        // and the padding the rulebook wraps round its bottom edge and 15 in
+        // up each side
+        let board_pad = b.param("board_pad_mm", 25.0);
+        let pad_up = b.param("board_pad_up_mm", 381.0);
+        let wrap = board_t + 2.0 * board_pad;
+        let board_mid_x = board_x + 0.5 * board_t;
+        let side_pad = |y: f64| b.boxed(wrap, board_pad, pad_up).at(board_mid_x, y, board_bottom + 0.5 * pad_up);
+        b.body("board-pad")
+            .material("pad")
+            .decorative()
+            .add(b.boxed(wrap, board_w + 2.0 * board_pad, board_pad).at(board_mid_x, 0.0, board_bottom - 0.5 * board_pad))
+            .add(side_pad(0.5 * (board_w + board_pad)))
+            .add(side_pad(-0.5 * (board_w + board_pad)));
+
         // the rim: a ring of rim_n box segments of rod cross-section, centred
         // on the rod's centreline (radius rim_r + rod/2), top at rim_z.
         let rim_cx = board_x - rim_offset;
@@ -136,17 +171,23 @@ pub fn scene(params: &Params) -> anyhow::Result<Built> {
         // the floor the slab is let into. There are no textures in the
         // picture, so anything you can see is a body with a material.
         //
-        // The camera lives at cam_y_mm = −5.6 m, so the margin has to keep the
-        // south wall behind it: gym_margin_mm ≥ 6 m puts it at y = −8.5 m.
+        // The camera lives at cam_y_mm = +3.6 m, in front of the bleachers,
+        // whose front row the margin puts at y = 4.5 m: gym_margin_mm ≥ 6 m
+        // keeps them, and the north wall at 8.5 m, behind it.
         let gym_h = b.param("gym_h_mm", 9000.0);
         let gym_margin = b.param("gym_margin_mm", 6000.0);
         let wall_t = b.param("wall_t_mm", 200.0);
-        b.param("light_rows", 2.0);
-        b.param("light_cols", 5.0);
+        b.param("light_rows", 3.0);
+        b.param("light_cols", 6.0);
+        // an arena: the panels in a block over the key, and the rest of the
+        // room left to fall away into the dark
+        b.param("light_cx_mm", 400.0);
+        b.param("light_span_x_mm", 6000.0);
+        b.param("light_span_y_mm", 5000.0);
         b.param("light_w_mm", 1200.0);
         b.param("light_l_mm", 600.0);
-        b.param("light_radiance", 18.0);
-        b.param("env_radiance", 0.05);
+        b.param("light_radiance", 30.0);
+        b.param("env_radiance", 0.004);
 
         // ---- daylight -------------------------------------------------------
         // `sky 0` is a constant grey of env_radiance from infinity and no sun.
@@ -157,17 +198,21 @@ pub fn scene(params: &Params) -> anyhow::Result<Built> {
         // is glazed; kosm-render carries a shadow ray *through* a thin
         // dielectric, attenuated by `1 − F(cos)`, so NEE sees the sun through
         // the glass and the band converges in a handful of passes.
+        //
+        // The game is at night: a blue-hour sky and no sun, so the windows are
+        // cool panes over a dark room and something for the lacquer and the
+        // backboard to catch.
         b.param("sky", 1.0);
-        b.param("sky_zenith", 1.1);
-        b.param("sky_horizon", 1.6);
+        b.param("sky_zenith", 0.35);
+        b.param("sky_horizon", 0.04);
         b.param("sun_elevation_deg", 35.0);
         b.param("sun_azimuth_deg", 250.0);
         // Irradiance, not radiance, so widening the disc softens the shadow
         // without changing the exposure. 6 is about six times what the ceiling
-        // panels put on the floor.
-        b.param("sun_irradiance", 6.0);
+        // panels put on the floor; 0 is after sundown.
+        b.param("sun_irradiance", 0.0);
         b.param("sun_angular_radius_deg", 0.27);
-        b.param("exposure", 1.0);
+        b.param("exposure", 0.8);
         b.param("max_depth", 6.0);
         b.param("denoise", 1.0);
 
@@ -377,14 +422,18 @@ pub fn scene(params: &Params) -> anyhow::Result<Built> {
         b.param("still_w", 1920.0);
         b.param("still_h", 1080.0);
         b.param("still_spp", 512.0);
-        b.param("still_t", 0.95);
-        b.param("cam_x_mm", -800.0);
-        b.param("cam_y_mm", -5600.0);
-        b.param("cam_z_mm", 1900.0);
-        b.param("cam_at_x_mm", 900.0);
-        b.param("cam_at_y_mm", 300.0);
-        b.param("cam_at_z_mm", 1900.0);
-        b.param("cam_vfov_deg", 40.0);
+        b.param("still_t", 0.93);
+        // the hero: low on the bleacher side, looking up the lane at the rim.
+        // The hoop sits on the left third with the pole under it, the shot
+        // comes in from the right under the windows, and the dropped balls
+        // are a line across the key the camera sees side-on.
+        b.param("cam_x_mm", -4600.0);
+        b.param("cam_y_mm", 3600.0);
+        b.param("cam_z_mm", 700.0);
+        b.param("cam_at_x_mm", 0.0);
+        b.param("cam_at_y_mm", -300.0);
+        b.param("cam_at_z_mm", 2050.0);
+        b.param("cam_vfov_deg", 44.0);
         b.param("cam_aperture_mm", 0.0); // iris radius; 0 is a pinhole
         b.param("cam_focus_mm", 0.0); // the sharp plane; 0 focuses on cam_at
         b.param("shutter", 0.0); // exposure as a fraction of a frame
