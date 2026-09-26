@@ -116,7 +116,7 @@ impl Surface {
         }
     }
 
-    fn colour(self) -> [f32; 3] {
+    pub(super) fn colour(self) -> [f32; 3] {
         match self {
             Surface::Floor => hex(0xe0b27a),
             Surface::Glass => hex(0x8fe3ff),
@@ -826,23 +826,23 @@ fn elites_json(gym: &Gym, made: &[(usize, Vec<f64>, Flight)]) -> String {
 
 // ---- the pictures ---------------------------------------------------------
 
-fn hex(c: u32) -> [f32; 3] {
+pub(super) fn hex(c: u32) -> [f32; 3] {
     [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0]
 }
 
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(super) fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
 /// A float canvas with coverage-antialiased strokes and a 5×7 font.
-struct Canvas {
-    w: usize,
-    h: usize,
-    px: Vec<[f32; 3]>,
+pub(super) struct Canvas {
+    pub(super) w: usize,
+    pub(super) h: usize,
+    pub(super) px: Vec<[f32; 3]>,
 }
 
 impl Canvas {
-    fn new(w: usize, h: usize, bg: [f32; 3]) -> Self {
+    pub(super) fn new(w: usize, h: usize, bg: [f32; 3]) -> Self {
         Self { w, h, px: vec![bg; w * h] }
     }
 
@@ -864,7 +864,7 @@ impl Canvas {
         }
     }
 
-    fn rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, c: [f32; 3], a: f32) {
+    pub(super) fn rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, c: [f32; 3], a: f32) {
         let (xa, xb) = (x0.min(x1), x0.max(x1));
         let (ya, yb) = (y0.min(y1), y0.max(y1));
         for y in ya.floor() as i64..yb.ceil() as i64 {
@@ -876,7 +876,7 @@ impl Canvas {
         }
     }
 
-    fn disc(&mut self, cx: f64, cy: f64, r: f64, c: [f32; 3], a: f32) {
+    pub(super) fn disc(&mut self, cx: f64, cy: f64, r: f64, c: [f32; 3], a: f32) {
         for y in (cy - r - 1.0).floor() as i64..=(cy + r + 1.0).ceil() as i64 {
             for x in (cx - r - 1.0).floor() as i64..=(cx + r + 1.0).ceil() as i64 {
                 let d = (x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy) - r;
@@ -885,7 +885,7 @@ impl Canvas {
         }
     }
 
-    fn ring(&mut self, cx: f64, cy: f64, r: f64, width: f64, c: [f32; 3], a: f32) {
+    pub(super) fn ring(&mut self, cx: f64, cy: f64, r: f64, width: f64, c: [f32; 3], a: f32) {
         for y in (cy - r - width - 1.0).floor() as i64..=(cy + r + width + 1.0).ceil() as i64 {
             for x in (cx - r - width - 1.0).floor() as i64..=(cx + r + width + 1.0).ceil() as i64 {
                 let d = ((x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy) - r).abs() - 0.5 * width;
@@ -896,7 +896,7 @@ impl Canvas {
 
     /// A polyline, its coverage taken as the max over segments so the joints
     /// do not bead; `glow` adds instead of blending.
-    fn stroke(&mut self, pts: &[(f64, f64)], width: f64, c: [f32; 3], a: f32, glow: bool) {
+    pub(super) fn stroke(&mut self, pts: &[(f64, f64)], width: f64, c: [f32; 3], a: f32, glow: bool) {
         if pts.is_empty() {
             return;
         }
@@ -950,7 +950,7 @@ impl Canvas {
         }
     }
 
-    fn text(&mut self, x: f64, y: f64, s: &str, scale: usize, c: [f32; 3], a: f32) {
+    pub(super) fn text(&mut self, x: f64, y: f64, s: &str, scale: usize, c: [f32; 3], a: f32) {
         let mut cx = x.round() as i64;
         let sc = scale as i64;
         for ch in s.chars() {
@@ -970,7 +970,7 @@ impl Canvas {
         }
     }
 
-    fn image(&self) -> image::RgbaImage {
+    pub(super) fn image(&self) -> image::RgbaImage {
         let mut im = image::RgbaImage::new(self.w as u32, self.h as u32);
         for (i, p) in self.px.iter().enumerate() {
             let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -980,7 +980,7 @@ impl Canvas {
     }
 }
 
-fn text_width(s: &str, scale: usize) -> f64 {
+pub(super) fn text_width(s: &str, scale: usize) -> f64 {
     (s.chars().count() * 6 * scale) as f64 - scale as f64
 }
 
@@ -1216,7 +1216,7 @@ fn atlas(gym: &Gym, s: &Search, made: &[(usize, Vec<f64>, Flight)], seed: u64) -
     c.image()
 }
 
-fn group(n: usize) -> String {
+pub(super) fn group(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {

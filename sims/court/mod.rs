@@ -37,6 +37,9 @@ pub mod trick;
 pub mod game;
 #[cfg(feature = "view")]
 mod game_gpu;
+/// The trick-shot machine's finds, traced as a reel. `--reel`.
+#[cfg(feature = "view")]
+pub mod reel;
 
 #[cfg(test)]
 mod aim_tests;
@@ -683,6 +686,10 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
             true => game::still_gpu(&path, t, size, spp),
             false => game::still(&path, t, size, spp),
         };
+    }
+    #[cfg(feature = "view")]
+    if args.flag("reel") {
+        return reel::run(args);
     }
     #[cfg(feature = "view")]
     if args.flag("gpu") {
