@@ -21,6 +21,13 @@
 //! numbers come from its `metrics.json`, the end card is its `atlas.png`.
 //! `--stride S` traces every S-th frame only, for a look at the cut;
 //! `--resume` keeps frames already on disk.
+//!
+//! The sound is `sound.rs`'s, off the same rollout: an [`sound::Ear`] rides
+//! along while each shot is flown, and every cut is rendered from its own
+//! camera — the wide from the wide's eye, the replay from the rim's, its
+//! impacts struck at the slowed times (the rings themselves are not
+//! stretched) — and laid on the reel's clock in pascals, so a rim clank is
+//! still louder than a net. One normalise at the end; `reel_sound.mp4`.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -33,6 +40,7 @@ use vcad_kernel_math::Vec3 as KVec3;
 use super::game::Camera;
 use super::game_gpu as court_gpu;
 use super::trick::{Canvas, Flight, Gym, group, hex, mix, text_width};
+use super::sound::{self, Heard, Listener};
 use super::{Court, CourtScene, scene};
 
 const FPS: f64 = 30.0;
@@ -72,6 +80,8 @@ struct Take {
     made_at: f64,
     /// The centre every solver step, from release to `made_at + TAIL`.
     path: Vec<(f64, Vec3)>,
+    /// What the same rollout sounded like.
+    heard: Heard,
 }
 
 impl Take {
@@ -82,19 +92,22 @@ impl Take {
         let shot = scene.shot.ok_or_else(|| anyhow::anyhow!("cell {cell}: no shot"))?;
         let flight = Gym::new(&scene)?.fly(&shot, false);
         let mut court = Court::from_scene(&scene)?;
+        let mut ear = sound::Ear::new(&scene)?;
         let mut path = vec![(0.0, court.centre(0))];
         let end = |c: &Court| c.made_at.map(|t| t + TAIL).unwrap_or(6.0);
         while court.time() < end(&court) {
             court.step();
+            ear.observe(&court);
             path.push((court.time(), court.centre(0)));
         }
+        let heard = ear.finish();
         let made_at = court.made_at.ok_or_else(|| anyhow::anyhow!("cell {cell}: {} misses through Court", flight.label()))?;
         println!(
             "reel   cell {cell:>3}  {:<36} Court {made_at:.3} s, trick {:.3} s",
             flight.label(),
             flight.made_at.unwrap_or(f64::NAN)
         );
-        Ok(Self { cell, scene, flight, made_at, path })
+        Ok(Self { cell, scene, flight, made_at, path, heard })
     }
 
     fn title(&self) -> String {
@@ -500,8 +513,73 @@ fn ending(reel: &mut Reel, size: (u32, u32), atlas: Option<&image::RgbaImage>) -
     Ok(())
 }
 
-/// One shot: its card, the wide, the replay.
-fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize, of: usize, stride: usize) -> anyhow::Result<()> {
+/// One cut's sound: what was heard, on the reel's clock from `at`, and
+/// where the camera was.
+struct Cue {
+    at: f64,
+    len: f64,
+    heard: Heard,
+    /// `(t, eye, target)` from the cut's start, one per frame or just one.
+    eyes: Vec<(f64, Vec3, Vec3)>,
+}
+
+impl Cue {
+    /// The part of `heard` between `from` and `from + len · speed` of rollout
+    /// time, put on the cut's clock at `speed`.
+    fn of(heard: &Heard, at: f64, from: f64, len: f64, speed: f64, eyes: Vec<(f64, Vec3, Vec3)>) -> Self {
+        let span = |t: f64| t >= from && t <= from + len * speed;
+        let heard = Heard {
+            impacts: heard
+                .impacts
+                .iter()
+                .filter(|i| span(i.t))
+                .map(|i| sound::Impact { t: (i.t - from) / speed, ..*i })
+                .collect(),
+            net: heard.net.iter().filter(|(t, _)| span(*t)).map(|&(t, w)| ((t - from) / speed, w)).collect(),
+            net_at: heard.net_at,
+        };
+        Self { at, len, heard, eyes }
+    }
+
+    fn listener(&self, t: f64) -> Listener {
+        let i = self.eyes.partition_point(|(s, _, _)| *s < t).min(self.eyes.len() - 1);
+        Listener::camera(self.eyes[i].1, self.eyes[i].2)
+    }
+}
+
+/// Every cue rendered and laid on one clock, in pascals, then normalised
+/// once: interleaved stereo, `len` seconds.
+fn soundtrack(cues: &[Cue], scene: &CourtScene, len: f64) -> anyhow::Result<Vec<f32>> {
+    let voices = sound::Voices::of(scene)?;
+    let gym = sound::GymAcoustics::of(&scene.authored)?;
+    let sr = kosm::audio::SR;
+    let n = (len * sr) as usize;
+    let mut mix = vec![0.0f64; 2 * n];
+    for cue in cues {
+        // the room's tail runs on under whatever comes next
+        let track = sound::render_track(&voices, &gym, &cue.heard, &|t| cue.listener(t), cue.len + 1.5);
+        let pa = track.summary.peak_pa / 0.891;
+        let at = 2 * (cue.at * sr) as usize;
+        for (k, v) in track.samples.iter().enumerate() {
+            if let Some(m) = mix.get_mut(at + k) {
+                *m += *v as f64 * pa;
+            }
+        }
+    }
+    let peak = mix.iter().fold(1e-12_f64, |p, v| p.max(v.abs()));
+    Ok(mix.iter().map(|v| (v * 0.891 / peak) as f32).collect())
+}
+
+/// One shot: its card, the wide, the replay; and the two cuts' sound.
+fn shoot(
+    reel: &mut Reel,
+    tracer: &mut Tracer,
+    take: &Take,
+    gym: &Gym,
+    n: usize,
+    of: usize,
+    stride: usize,
+) -> anyhow::Result<Vec<Cue>> {
     let size = tracer.size;
     let (w, h) = (size.0 as f64, size.1 as f64);
     let (aspect, u) = (w / h, h / 540.0);
@@ -516,6 +594,7 @@ fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize,
     );
     let t0 = Instant::now();
     let traced0 = tracer.traced;
+    let gpu0 = tracer.seconds;
 
     // the card, over the release
     let mut court = Court::from_scene(&take.scene)?;
@@ -535,6 +614,7 @@ fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize,
 
     // the wide, in real time
     let frames = ((take.made_at + TAIL) * FPS).ceil() as usize;
+    let mut cues = vec![Cue::of(&take.heard, reel.n as f64 / FPS, 0.0, frames as f64 / FPS, 1.0, vec![(0.0, wide.eye, wide.target)])];
     for k in 0..frames {
         let t = k as f64 / FPS;
         while court.time() < t - 1e-9 {
@@ -555,6 +635,13 @@ fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize,
     let mut court = Court::from_scene(&take.scene)?;
     let start = take.made_at - REPLAY.0;
     let frames = ((REPLAY.0 + REPLAY.1) / SLOW * FPS).round() as usize;
+    let eyes = (0..frames)
+        .map(|k| {
+            let l = rim_lens(take, k as f64 / (frames - 1) as f64, aspect);
+            (k as f64 / FPS, l.eye, l.target)
+        })
+        .collect();
+    cues.push(Cue::of(&take.heard, reel.n as f64 / FPS, start, frames as f64 / FPS, SLOW, eyes));
     for k in 0..frames {
         let t = start + k as f64 * SLOW / FPS;
         while court.time() < t - 1e-9 {
@@ -574,12 +661,13 @@ fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize,
     }
     let traced = tracer.traced - traced0;
     println!(
-        "reel   shot {n} (cell {}): {traced} frames traced in {:.0} s, {:.2} s a frame",
+        "reel   shot {n} (cell {}): {traced} frames traced in {:.0} s, {:.2} s a frame ({:.2} s of it on the gpu)",
         take.cell,
         t0.elapsed().as_secs_f64(),
-        t0.elapsed().as_secs_f64() / traced.max(1) as f64
+        t0.elapsed().as_secs_f64() / traced.max(1) as f64,
+        (tracer.seconds - gpu0) / traced.max(1) as f64
     );
-    Ok(())
+    Ok(cues)
 }
 
 /// A number out of a flat `metrics.json`.
@@ -653,11 +741,12 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     if only.is_none() {
         opening(&mut reel, size, u, numbers)?;
     }
+    let mut cues = Vec::new();
     for (i, take) in takes.iter().enumerate() {
         if only.is_some_and(|k| k != i + 1) {
             continue;
         }
-        shoot(&mut reel, &mut tracer, take, &gym, i + 1, takes.len(), stride)?;
+        cues.extend(shoot(&mut reel, &mut tracer, take, &gym, i + 1, takes.len(), stride)?);
     }
     if only.is_none() {
         ending(&mut reel, size, atlas.as_ref())?;
@@ -670,8 +759,15 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
         tracer.seconds / tracer.traced.max(1) as f64,
         t0.elapsed().as_secs_f64()
     );
+    let t1 = Instant::now();
+    let len = reel.n as f64 / FPS;
+    let wav = args.out().join("reel.wav");
+    kosm::room::write_wav_stereo(&wav, &soundtrack(&cues, &takes[0].scene, len)?, kosm::audio::SR)?;
+    println!("reel   {} cuts heard in {:.0} s → {}", cues.len(), t1.elapsed().as_secs_f64(), wav.display());
     if stride == 1 && only.is_none() {
         encode(args.out(), &dir);
+        sound::mux(&args.out().join("reel.mp4"), &wav, &args.out().join("reel_sound.mp4"))?;
+        println!("reel   → {}", args.out().join("reel_sound.mp4").display());
     } else {
         // a look at the cut: whatever frames there are, back to back
         let _ = std::process::Command::new("ffmpeg")
