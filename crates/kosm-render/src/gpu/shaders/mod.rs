@@ -22,6 +22,11 @@ pub const ENV_SHADER: &str = include_str!("env.wgsl");
 /// See [`super::analytic`].
 pub const ANALYTIC_SHADER: &str = include_str!("analytic.wgsl");
 
+/// The mesh layer: posed triangle meshes in four textures, traced beside the
+/// client's geometry, and the `trace_world` / `world_*` functions the
+/// integrator calls in place of the client's own. See [`super::meshes`].
+pub const MESHES_SHADER: &str = include_str!("meshes.wgsl");
+
 /// The sample pattern: the blue-noise sampler's functions, minus the mask.
 /// Not valid WGSL on its own — [`sampler_shader`] splices the mask in.
 pub const SAMPLER_SHADER_BODY: &str = include_str!("sampler.wgsl");
@@ -92,10 +97,10 @@ pub fn compose_with(client_wgsl: &str, body: &str) -> String {
 }
 
 /// The full trace shader: BSDF, prelude, the client's geometry module, the
-/// environment, then the integrator.
+/// mesh layer, the environment, then the integrator.
 pub fn trace_shader(geometry_wgsl: &str) -> String {
     format!(
-        "{BSDF_SHADER}\n{PRELUDE_SHADER}\n{}\n{geometry_wgsl}\n{ENV_SHADER}\n{INTEGRATOR_SHADER}",
+        "{BSDF_SHADER}\n{PRELUDE_SHADER}\n{}\n{geometry_wgsl}\n{MESHES_SHADER}\n{ENV_SHADER}\n{INTEGRATOR_SHADER}",
         sampler_shader()
     )
 }

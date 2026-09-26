@@ -13,6 +13,11 @@
 //   fn hit_orientation(hit: RayHit) -> u32
 //
 // See `kosm_render::gpu::GpuGeometry` for the Rust half of the same contract.
+//
+// Nothing below calls those five directly. `meshes.wgsl` sits between the
+// client and here, and its `trace_world` / `world_*` take the nearer of the
+// client's hit and a posed mesh's, then route each question by face index —
+// so a skinned mesh draws beside any client without the client changing.
 
 
 struct Camera {
@@ -164,7 +169,9 @@ struct GpuAreaLight {
 //   [n .. 2n)     guide: (face-forwarded world normal, distance from the eye),
 //                 background (0,0,0, 0) — the CPU `Film` convention.
 //   [2n .. 3n)    guide: (denoise albedo, biased hit id), background (0,0,0, 0).
-//   [3n .. 4n)    the sample budget's per-pixel selection mask.
+//   [3n .. 4n)    the sample budget's per-pixel selection mask in `.x`;
+//                 `.y`, for a posed-mesh hit, how far its triangle turned
+//                 since last frame, radians (see `write_guides`).
 //   [4n .. 5n)    guide: (directional albedo of the specular lobe at this
 //                 view, perceptual roughness) — what the split denoiser
 //                 demodulates its specular half by and scales its kernel by.
@@ -172,6 +179,9 @@ struct GpuAreaLight {
 //                 the primary hit before it hit anything, 0 when the primary
 //                 hit's path left through a diffuse lobe, -1 when the bounce
 //                 escaped) — the parallax the specular reprojection corrects.
+//                 `.yzw`: for a posed-mesh hit, how far the hit point moved
+//                 since last frame, previous minus current (see
+//                 `write_guides`); zero otherwise.
 // The guide planes are only written when `render_state.raw_sample` is set.
 @group(0) @binding(10) var<storage, read_write> depth_normal_buffer: array<vec4<f32>>;
 // Rectangular area lights ("softboxes"). Intersectable, so both BSDF sampling
@@ -579,7 +589,7 @@ fn intersect_ground(origin: vec3<f32>, dir: vec3<f32>) -> GroundHit {
 fn in_shadow(p: vec3<f32>, light_dir: vec3<f32>, max_t: f32) -> bool {
     let bias = 0.0015;
     let origin = p + light_dir * bias;
-    let hit = trace_scene(origin, light_dir);
+    let hit = trace_world(origin, light_dir);
     return hit.face_idx != 0xFFFFFFFFu && hit.t < max_t;
 }
 
@@ -850,7 +860,7 @@ fn shadow_transmittance(origin: vec3<f32>, dir: vec3<f32>, max_dist: f32) -> f32
     var o = origin;
     var travelled = 0.0;
     for (var crossed = 0u; crossed <= MAX_SHADOW_SHEETS; crossed = crossed + 1u) {
-        let hit = trace_scene(o, dir);
+        let hit = trace_world(o, dir);
         let e = ray_eps(o);
         if hit.face_idx == 0xFFFFFFFFu || hit.t <= e || travelled + hit.t >= max_dist - eps {
             return tr;
@@ -859,8 +869,8 @@ fn shadow_transmittance(origin: vec3<f32>, dir: vec3<f32>, max_dist: f32) -> f32
             // More sheets than the cap allows: fall back to opaque.
             return -1.0;
         }
-        let m = materials[hit_material_index(hit)];
-        let sheet = sheet_transmittance(m, dot(hit_normal(hit), dir));
+        let m = materials[world_material_index(hit)];
+        let sheet = sheet_transmittance(m, dot(world_normal(hit), dir));
         if sheet < 0.0 {
             return -1.0;
         }
@@ -1578,7 +1588,7 @@ fn restir_primary_surface(pixel: vec2<u32>) -> RSurface {
     let ray = ray_origin_and_direction(pixel);
     let origin = ray[0];
     let dir = ray[1];
-    var hit = trace_scene(origin, dir);
+    var hit = trace_world(origin, dir);
     if render_state.ground_enabled != 0u {
         let g = intersect_ground(origin, dir);
         if g.t < hit.t {
@@ -1604,8 +1614,8 @@ fn restir_primary_surface(pixel: vec2<u32>) -> RSurface {
         s.normal = vec3<f32>(0.0, 0.0, 1.0);
         s.mat = FACE_IDX_GROUND;
     } else {
-        s.normal = hit_normal(hit);
-        s.mat = hit_material_index(hit);
+        s.normal = world_normal(hit);
+        s.mat = world_material_index(hit);
     }
     if dot(s.normal, -dir) < 0.0 {
         s.normal = -s.normal;
@@ -1742,7 +1752,7 @@ fn subsurface_walk(
         let ch = min(u32(u.x * 3.0), 2u);
         let t = -log(max(1.0 - u.y, 1e-7)) / sigma_t[ch];
 
-        let hit = trace_scene(pos, dir);
+        let hit = trace_world(pos, dir);
         var boundary = MAX_T;
         if hit.face_idx != 0xFFFFFFFFu {
             boundary = hit.t;
@@ -1755,7 +1765,7 @@ fn subsurface_walk(
                 return out;
             }
             weight = weight * e / pdf;
-            var hn = hit_normal(hit);
+            var hn = world_normal(hit);
             // Face the normal out of the medium: the side the ray was going.
             if dot(hn, dir) < 0.0 {
                 hn = -hn;
@@ -1929,9 +1939,9 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
             surf.normal = vec3<f32>(0.0, 0.0, 1.0);
             surf.material = ground_material();
         } else {
-            surf.normal = hit_normal(hit);
-            surf.material = materials[hit_material_index(hit)];
-            dpdu = hit_tangent(hit);
+            surf.normal = world_normal(hit);
+            surf.material = materials[world_material_index(hit)];
+            dpdu = world_tangent(hit);
         }
 
         let wo_world = -ray_d;
@@ -2097,7 +2107,7 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
         }
 
         // Trace the next segment.
-        hit = trace_scene(ray_o, ray_d);
+        hit = trace_world(ray_o, ray_d);
         if render_state.ground_enabled != 0u {
             let g = intersect_ground(ray_o, ray_d);
             if g.t < hit.t {
@@ -2202,14 +2212,14 @@ fn trace_depth_normal(pixel: vec2<u32>) -> vec4<f32> {
     let origin = ray[0];
     let dir = ray[1];
 
-    let hit = trace_scene(origin, dir);
+    let hit = trace_world(origin, dir);
 
     if hit.face_idx == 0xFFFFFFFFu {
         // Background: max depth, zero normal
         return vec4<f32>(0.0, 0.0, 0.0, MAX_T);
     }
 
-    let normal = hit_normal(hit);
+    let normal = world_normal(hit);
     return vec4<f32>(normal, hit.t);
 }
 
@@ -2459,7 +2469,7 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
     } else if hit.face_idx == FACE_IDX_GROUND {
         depth_normal = vec4<f32>(0.0, 0.0, 1.0, hit.t);
     } else {
-        let normal = hit_normal(hit);
+        let normal = world_normal(hit);
         depth_normal = vec4<f32>(normal, hit.t);
     }
 
@@ -2469,7 +2479,13 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
     // not a step of an average, so nothing about the previous pass carries.
     if render_state.frame_index <= 1u || raw_sample_mode() {
         depth_normal_buffer[pixel_index_i32(pixel_coord)] = depth_normal;
-        feature_id_buffer[pixel_index_i32(pixel_coord)] = hit.face_idx;
+        // One feature id per mesh, not per triangle: the edge pass outlines
+        // wherever the id changes, and a body is not a wireframe.
+        var feature = hit.face_idx;
+        if is_mesh_hit(hit.face_idx) {
+            feature = FEATURE_ID_MESH_BASE + mesh_index_of(hit);
+        }
+        feature_id_buffer[pixel_index_i32(pixel_coord)] = feature;
     }
 
     // Guide planes, in the CPU `Film`'s convention rather than this shader's:
@@ -2491,8 +2507,8 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
                 gn = vec3<f32>(0.0, 0.0, 1.0);
                 gm = ground_material();
             } else {
-                gn = hit_normal(hit);
-                gm = materials[hit_material_index(hit)];
+                gn = world_normal(hit);
+                gm = materials[world_material_index(hit)];
             }
             if dot(gn, -dir) < 0.0 {
                 gn = -gn;
@@ -2516,11 +2532,39 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
         // reprojection validates against. Packed here rather than in a plane
         // of its own because the storage-buffer budget has no room for one.
         var g_id = 0.0;
-        if hit.face_idx != 0xFFFFFFFFu {
+        // A posed mesh has no one transform the history's instance table
+        // could carry it by, but it knows exactly where each point was: its
+        // barycentrics on last frame's corners. The move goes in plane 5's spare
+        // `.yzw`, and the hit id is the mesh's own — one per mesh, from a
+        // range the reprojection reads as "the previous position is beside
+        // me". Per mesh rather than per triangle so a point that crosses a
+        // triangle edge between frames still matches itself.
+        //
+        // Stored as the displacement from this frame's point, not the point
+        // itself: the reprojection rebuilds a pixel's point from the *centre*
+        // ray at the guide depth, and this hit came down the jittered one, so
+        // an absolute position would carry the jitter into the previous
+        // frame and land on the wrong pixel up to half the time.
+        var g_prev = vec3<f32>(0.0);
+        if is_mesh_hit(hit.face_idx) {
+            g_id = f32(GUIDE_ID_MESH_BASE + mesh_index_of(hit) + 1u);
+            g_prev = mesh_prev_point(hit) - (camera.position.xyz + dir * hit.t);
+        } else if hit.face_idx != 0xFFFFFFFFu {
             g_id = f32((hit.face_idx & 0x00FFFFFFu) + 1u);
         }
         depth_normal_buffer[2u * n_px + gi] = vec4<f32>(g_albedo, g_id);
         depth_normal_buffer[4u * n_px + gi] = vec4<f32>(g_spec, g_rough);
+        depth_normal_buffer[5u * n_px + gi].y = g_prev.x;
+        depth_normal_buffer[5u * n_px + gi].z = g_prev.y;
+        depth_normal_buffer[5u * n_px + gi].w = g_prev.z;
+        // And how far the surface turned: the history keeps less of a point
+        // whose normal is swinging, since its lighting swings with it. The
+        // budget plane's `.y` is spare; its `.x` is the selection mask.
+        var g_turn = 0.0;
+        if is_mesh_hit(hit.face_idx) {
+            g_turn = mesh_turn(hit);
+        }
+        depth_normal_buffer[3u * n_px + gi].y = g_turn;
     }
 }
 
@@ -2559,7 +2603,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     // Trace ray using BVH acceleration, then test the implicit ground
     // plane and pick whichever is closer.
-    var hit = trace_scene(origin, dir);
+    var hit = trace_world(origin, dir);
     // `ground_enabled` has to be honoured here, not only on the shadow ray:
     // a scene that models its own floor (a room, a court) does not want a
     // second implicit one at z = 0 fighting it for the same pixels.
@@ -2592,7 +2636,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         let gi = pixel_index_i32(pixel_coord);
         accum_buffer[n_px + gi] = vec4<f32>(g_lobe_diffuse, new_color.a);
         accum_buffer[2u * n_px + gi] = vec4<f32>(g_lobe_specular, new_color.a);
-        depth_normal_buffer[5u * n_px + gi] = vec4<f32>(g_spec_hit_t, 0.0, 0.0, 0.0);
+        // `.x` only: `write_guides` put the mesh motion in `.yzw`.
+        depth_normal_buffer[5u * n_px + gi].x = g_spec_hit_t;
     }
 
     // Progressive accumulation
@@ -2663,7 +2708,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     if render_state.debug_mode > 0u && render_state.debug_mode != 5u
         && hit.face_idx != 0xFFFFFFFFu
         && hit.face_idx != FACE_IDX_GROUND {
-        let normal = hit_normal(hit);
+        let normal = world_normal(hit);
 
         if render_state.debug_mode == 1u {
             // Normal visualization: map (-1,1) to (0,1) as RGB
@@ -2680,7 +2725,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             final_color = vec4<f32>(ndl, ndl, ndl, 1.0);
         } else if render_state.debug_mode == 4u {
             // Face orientation visualization: green=forward(0), red=reversed(1)
-            if hit_orientation(hit) == 0u {
+            if world_orientation(hit) == 0u {
                 final_color = vec4<f32>(0.2, 1.0, 0.2, 1.0);  // Green for forward
             } else {
                 final_color = vec4<f32>(1.0, 0.2, 0.2, 1.0);  // Red for reversed
@@ -2755,7 +2800,7 @@ fn refine(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let origin = ray[0];
             let dir = ray[1];
 
-            var hit = trace_scene(origin, dir);
+            var hit = trace_world(origin, dir);
             if render_state.ground_enabled != 0u {
                 let ground = intersect_ground(origin, dir);
                 if ground.t < hit.t {

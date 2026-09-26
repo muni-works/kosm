@@ -134,6 +134,29 @@ lands, the CPU skins and refits and uploads: a 20k-triangle body is well
 under a millisecond on the CPU and a few hundred KB of `write_texture`, which
 is fine for offline frames and for the window.
 
+*As built (phase 2).* Bindings 18..=21, `MESH_TEX_WIDTH` = 2048 texels a
+row; `mesh_tris` carries a header (triangle and mesh counts, one root per
+mesh) and triangles in BVH leaf order, so a leaf's range indexes them
+directly and no fifth "primitive index" array is needed; node indices are
+stored as float *values*, never bitcast, since a small integer's bits are a
+denormal a device may flush. Mesh triangles are face indices
+`0xF000_0000 + t`; a client must stay below that. Two changes from the
+sketch above:
+
+- **The integrator calls `trace_world` / `world_*`**, defined in
+  `meshes.wgsl` between the client and the integrator, rather than the
+  client's own names. The client module is composed unchanged; nothing is
+  renamed inside it.
+- **Meshes are uploaded on the resident scene, not the `SceneRef`**:
+  `ResidentScene::set_meshes(ctx, &MeshLayer)`, rewritten in place each
+  frame. vcad builds `SceneRef` by struct literal (`impl From<&GpuScene>`),
+  so a new field there breaks the court's client; the one-shot render paths
+  bind an empty layer. `render_offline_resident` is the offline loop over a
+  resident scene, so an offline still can carry meshes.
+
+The edge pass gets one feature id per mesh (not per triangle, or a body
+would be drawn as a wireframe), and the guides one hit id per mesh.
+
 The raster live tier (`2026-09-10-bake-and-raster-design.md`) draws the same
 `Deformed` positions as a vertex buffer; skinning once, two consumers.
 

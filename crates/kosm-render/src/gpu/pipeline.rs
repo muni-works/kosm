@@ -278,6 +278,8 @@ impl RayTracePipeline {
                     .into_iter()
                     // The photon map: a uniform and two textures at 15..=17.
                     .chain(super::resident::CausticBinding::layout_entries())
+                    // The mesh layer: four textures at 18..=21.
+                    .chain(super::meshes::MeshBinding::layout_entries())
                     .chain(geometry.layout.iter().copied())
                     .collect::<Vec<_>>(),
                 });
@@ -705,6 +707,8 @@ impl RayTracePipeline {
 
         // The one-shot path binds no photon map; the shader's guard stays off.
         let no_caustics = super::resident::CausticBinding::new(ctx, None);
+        // Nor any posed meshes: those are a resident scene's, set per frame.
+        let no_meshes = super::meshes::MeshBinding::empty(ctx);
 
         // Create bind group
         let bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -754,6 +758,7 @@ impl RayTracePipeline {
             ]
             .into_iter()
             .chain(no_caustics.entries())
+            .chain(no_meshes.entries())
             .chain(
                 geometry_buffers
                     .iter()
@@ -1216,9 +1221,27 @@ impl RayTracePipeline {
         opts: &OfflineOptions,
     ) -> Result<OfflineResult, GpuError> {
         let (width, height) = (opts.width.max(1), opts.height.max(1));
-        let spp = opts.spp.max(1);
-
         let mut res = self.resident_scene(ctx, scene, width, height);
+        self.render_offline_resident(ctx, &mut res, camera, opts)
+    }
+
+    /// [`Self::render_offline`] over a scene already on the device — one
+    /// carrying posed meshes ([`super::ResidentScene::set_meshes`]) or a
+    /// photon map, which the one-shot entry has no way to hand over.
+    ///
+    /// The scene is resized to `opts` and its accumulation reset first, so
+    /// the result is `opts.spp` fresh samples whatever ran before.
+    pub fn render_offline_resident(
+        &self,
+        ctx: &GpuContext,
+        res: &mut super::ResidentScene,
+        camera: &GpuCamera,
+        opts: &OfflineOptions,
+    ) -> Result<OfflineResult, GpuError> {
+        let (width, height) = (opts.width.max(1), opts.height.max(1));
+        let spp = opts.spp.max(1);
+        res.resize(ctx, width, height);
+        res.reset_accumulation(ctx);
         let plane = (width as u64) * (height as u64) * 16;
 
         // One submit per sample. `write_buffer` is staged and applied at the
@@ -1232,7 +1255,7 @@ impl RayTracePipeline {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("Offline Ray Trace Encoder"),
                 });
-            self.encode_resident(ctx, &mut res, camera, state, None, &mut encoder);
+            self.encode_resident(ctx, res, camera, state, None, &mut encoder);
             ctx.queue.submit(Some(encoder.finish()));
         }
 

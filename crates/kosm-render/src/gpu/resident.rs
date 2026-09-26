@@ -37,6 +37,7 @@ use super::buffers::{
     pack_light_power_table,
 };
 use super::history::HistoryBuffers;
+use super::meshes::{MeshBinding, MeshLayer};
 use super::pipeline::{RayTracePipeline, read_back_f32, read_back_rgba};
 use super::scene::SceneRef;
 use crate::caustics::{CausticMap, CausticPack};
@@ -522,6 +523,8 @@ pub struct ResidentScene {
     env: EnvTextures,
     /// The photon map, or the empty binding. See [`ResidentScene::set_caustics`].
     caustics: CausticBinding,
+    /// Posed meshes, or the empty layer. See [`ResidentScene::set_meshes`].
+    meshes: MeshBinding,
     targets: FrameTargets,
     camera_buffer: wgpu::Buffer,
     render_state_buffer: wgpu::Buffer,
@@ -567,6 +570,7 @@ impl ResidentScene {
             lights: Slab::new(ctx, "Resident Area Lights", bytemuck::cast_slice(&lights)),
             env: EnvTextures::new(ctx, scene),
             caustics: CausticBinding::new(ctx, None),
+            meshes: MeshBinding::empty(ctx),
             targets: FrameTargets::new(ctx, width, height),
             camera_buffer: ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Resident Camera Buffer"),
@@ -676,6 +680,21 @@ impl ResidentScene {
         let pack = map.filter(|m| !m.is_empty()).map(CausticPack::new);
         self.caustics = CausticBinding::new(ctx, pack.as_ref());
         self.bind_group = None;
+    }
+
+    /// Upload this frame's posed meshes — skinned and refit on the CPU,
+    /// packed into a [`MeshLayer`] — to be traced beside the client's
+    /// geometry. An empty layer clears them.
+    ///
+    /// Call it once a frame, after [`crate::SkinnedMesh::pose_into`]: the
+    /// textures are rewritten in place while the layer fits, and the previous
+    /// positions it carries are what the history reprojects a mesh pixel
+    /// through. Like [`ResidentScene::update_scene`], accumulation is left
+    /// alone; a still average over a moving mesh wants a reset.
+    pub fn set_meshes(&mut self, ctx: &GpuContext, layer: &MeshLayer) {
+        if self.meshes.write(ctx, layer) {
+            self.bind_group = None;
+        }
     }
 
     /// Reallocate the frame-sized targets for a new resolution.
@@ -823,6 +842,7 @@ impl ResidentScene {
         ]
         .into_iter()
         .chain(self.caustics.entries())
+        .chain(self.meshes.entries())
         .chain(
             self.geometry
                 .iter()
