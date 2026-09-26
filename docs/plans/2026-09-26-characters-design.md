@@ -61,16 +61,26 @@ pub struct Pose<'a>(pub &'a [Transform]);
 pub enum Skinning { Linear, DualQuaternion }  // DQ is the default
 
 impl SkinnedMesh {
-    /// Deform into `out` (positions and normals); `out`'s BVH is refit, never
+    /// The posed mesh at the bind pose, its tree built once.
+    pub fn bind(&self) -> Bvh<Deformed>;
+    /// Deform into `out` (positions and normals); its tree is refit, never
     /// rebuilt, because the triangle count does not change.
-    pub fn pose_into(&self, pose: Pose, how: Skinning, out: &mut Deformed);
+    pub fn pose_into(&self, pose: Pose, how: Skinning, out: &mut Bvh<Deformed>);
 }
 
 /// A posed mesh: implements `Geometry`, so the CPU tier traces it through
 /// `Bvh`/`Tlas` exactly like a vcad solid or a splat cloud. Keeps the previous
 /// frame's positions for motion vectors.
-pub struct Deformed { /* positions, prev_positions, normals, bvh */ }
+pub struct Deformed { /* positions, prev_positions, normals, material */ }
 ```
+
+*Changed while building phase 1:* `pose_into` takes the `Bvh<Deformed>`,
+not a `Deformed` that holds its own tree. A `Bvh` owns its geometry (a tree
+over primitives someone else may move is a wrong tree), so a `Deformed`
+carrying a `Bvh` would be a tree over a tree, and a scene's `Object` wants
+an `Arc<Bvh<G>>` anyway. `Deformed` is the geometry; the tree that owns it
+is what a caller keeps across frames (`Arc::make_mut` on the scene's copy
+refits in place when nothing else holds it).
 
 Dual quaternions are the default because a shot stresses exactly what linear
 blend skinning gets wrong: the forearm twisting under a wrist flick

@@ -41,6 +41,7 @@ pub mod pathtrace;
 mod ray;
 mod sah;
 pub mod sampler;
+pub mod skin;
 pub mod spectrum;
 pub mod splats;
 mod tables;
@@ -59,6 +60,7 @@ pub use pathtrace::{
     Pbr, PixelFilter, Projection, Scene, Sun, denoise, render, render_into, studio_rig,
 };
 pub use ray::{Hit, Ray};
+pub use skin::{Deformed, Joint, Pose, SkinnedMesh, Skinning};
 pub use spectrum::{BK7_SELLMEIER, cauchy_index, cie_xyz, hero_weight, sellmeier_index};
 pub use splats::{Splats, unpack_payload};
 pub use tlas::{FlatTlasNode, Instance, InstanceHit, Tlas};

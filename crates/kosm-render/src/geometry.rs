@@ -195,6 +195,13 @@ impl TriMesh {
         &self.tris
     }
 
+    /// Positions and normals, mutably, for a deformer that keeps the
+    /// triangle list. Crate-private: the only caller is [`crate::skin`],
+    /// which refits the tree that owns this mesh straight after.
+    pub(crate) fn vertices_mut(&mut self) -> (&mut [Point3], &mut [Vec3]) {
+        (&mut self.positions, &mut self.normals)
+    }
+
     /// Intersect one triangle, shading normal included.
     fn test(&self, ray: &Ray, tri: u32) -> Option<Hit> {
         let [i0, i1, i2] = self.tris[tri as usize];
