@@ -583,7 +583,7 @@ impl Gym {
 }
 
 /// Distance from `p` to a collider's surface (0 inside).
-fn distance(g: &GeomInstance, p: Vec3) -> f64 {
+pub(super) fn distance(g: &GeomInstance, p: Vec3) -> f64 {
     let l = g.origin.rot * (p - g.origin.pos);
     match &g.geometry {
         Geometry::Box { half_extents: h } => {
