@@ -159,6 +159,37 @@ fn court(name: &str) -> Option<Pbr> {
             specular: 1.0,
             ..p([1.0, 1.0, 1.0], 0.02, 0.0)
         },
+        // The shooters. The mannequin is a satin-finished shell — rough, a
+        // little sheen at the silhouette so a grey limb against a dark room
+        // still has an edge.
+        "mannequin" => Pbr {
+            diffuse_roughness: 0.6,
+            specular: 0.4,
+            sheen: 0.15,
+            sheen_roughness: 0.5,
+            ..p([0.30, 0.29, 0.28], 0.50, 0.0)
+        },
+        // Polyester mesh: a knit is sheen and nothing else, like the net.
+        "jersey" => Pbr {
+            diffuse_roughness: 0.8,
+            sheen: 0.6,
+            sheen_roughness: 0.4,
+            specular: 0.3,
+            ..p([0.80, 0.80, 0.77], 0.70, 0.0)
+        },
+        "jersey-red" => Pbr {
+            diffuse_roughness: 0.8,
+            sheen: 0.6,
+            sheen_roughness: 0.4,
+            sheen_color: [1.0, 0.75, 0.72],
+            specular: 0.3,
+            ..p([0.45, 0.04, 0.05], 0.70, 0.0)
+        },
+        "shoe" => Pbr {
+            diffuse_roughness: 0.5,
+            specular: 0.45,
+            ..p([0.05, 0.05, 0.06], 0.45, 0.2)
+        },
         "decor" => Pbr {
             diffuse_roughness: 0.5,
             ..p([0.45, 0.45, 0.47], 0.60, 0.0)

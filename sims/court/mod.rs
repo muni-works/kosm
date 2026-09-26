@@ -30,6 +30,7 @@ pub mod net;
 pub mod aim;
 pub mod bake;
 pub mod parts;
+pub mod shooter;
 pub mod trick;
 
 /// The court in a window, and the GPU tier behind it. `--view`.
@@ -46,6 +47,8 @@ mod bake_tests;
 mod net_tests;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod shooter_tests;
 #[cfg(test)]
 mod tests;
 
@@ -667,6 +670,9 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     }
     if args.flag("trick") {
         return trick::run(args);
+    }
+    if args.value("shooter").is_some() {
+        return shooter::run(args);
     }
     // `--gpu`: the recording on the device; `--still T`: one frame at T s,
     // on the device with `--gpu`, else on the CPU tracer
