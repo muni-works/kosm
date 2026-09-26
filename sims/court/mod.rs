@@ -34,6 +34,8 @@ pub mod shooter;
 pub mod trick;
 pub mod sound;
 pub mod mixdown;
+/// The reel's score, played on the gym's own modes. `--music`.
+pub mod music;
 
 /// The court in a window, and the GPU tier behind it. `--view`.
 #[cfg(feature = "view")]
@@ -680,6 +682,10 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     }
     if args.flag("sound") {
         return sound::run(args);
+    }
+    // `--reel --music WAV` is the reel's mixdown, not the score
+    if args.flag("music") && !args.flag("reel") {
+        return music::run(args);
     }
     if args.value("shooter").is_some() {
         return shooter::run(args);
