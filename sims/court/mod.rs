@@ -33,6 +33,7 @@ pub mod parts;
 pub mod shooter;
 pub mod trick;
 pub mod sound;
+pub mod mixdown;
 
 /// The court in a window, and the GPU tier behind it. `--view`.
 #[cfg(feature = "view")]
@@ -49,6 +50,8 @@ mod aim_tests;
 mod bake_tests;
 #[cfg(test)]
 mod net_tests;
+#[cfg(test)]
+mod mixdown_tests;
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
