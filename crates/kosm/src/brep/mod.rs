@@ -208,17 +208,21 @@ impl Scene {
             ground = Some(Ground { z: floor_z, material: wall, shadow_catcher: false });
         }
 
-        // the light panels, face down, in rows under the ceiling
+        // the light panels, face down, in rows under the ceiling — over the
+        // whole room, or over `light_span_*` of it: an arena lights the court
+        // and lets the stands fall away
         let (rows, cols) = (a.parameter("light_rows")?.max(1.0) as usize, a.parameter("light_cols")?.max(1.0) as usize);
         let (lw, ll) = (a.parameter("light_w_mm")?, a.parameter("light_l_mm")?);
         let radiance = a.parameter_or("light_radiance", 18.0) as f32;
+        let (sx, sy) = (0.5 * a.parameter_or("light_span_x_mm", 2.0 * wx), 0.5 * a.parameter_or("light_span_y_mm", 2.0 * wy));
+        let (cx, lz) = (a.parameter_or("light_cx_mm", 0.0), a.parameter_or("light_z_mm", h - 5.0));
         let mut lights = Vec::new();
         for i in 0..cols {
             for j in 0..rows {
-                let x = ((i as f64 + 0.5) / cols as f64 * 2.0 - 1.0) * wx;
-                let y = ((j as f64 + 0.5) / rows as f64 * 2.0 - 1.0) * wy;
+                let x = cx + ((i as f64 + 0.5) / cols as f64 * 2.0 - 1.0) * sx;
+                let y = ((j as f64 + 0.5) / rows as f64 * 2.0 - 1.0) * sy;
                 lights.push(AreaLight {
-                    center: Point3::new(x, y, h - 5.0),
+                    center: Point3::new(x, y, lz),
                     // u × v points down: the panel emits at the floor
                     u: Vec3::new(0.0, 0.5 * ll, 0.0),
                     v: Vec3::new(0.5 * lw, 0.0, 0.0),
