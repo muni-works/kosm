@@ -588,9 +588,15 @@ pub fn render_frames(out: &Path, frames: Option<usize>, width: u32, height: u32)
         }
     }
 
+    encode(out, &dir, scene.fps, frames);
+    Ok(())
+}
+
+/// The frames in `dir` to `out/court.mp4`, if there is an ffmpeg.
+pub fn encode(out: &Path, dir: &Path, fps: f64, frames: usize) {
     let mp4 = out.join("court.mp4");
     let st = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-framerate", &format!("{}", scene.fps), "-i"])
+        .args(["-y", "-loglevel", "error", "-framerate", &format!("{fps}"), "-i"])
         .arg(dir.join("frame_%03d.png"))
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17"])
         .arg(&mp4)
@@ -600,7 +606,6 @@ pub fn render_frames(out: &Path, frames: Option<usize>, width: u32, height: u32)
         Ok(s) => println!("court  ffmpeg exited with {s}; frames are in {}", dir.display()),
         Err(e) => println!("court  no ffmpeg ({e}); frames are in {}", dir.display()),
     }
-    Ok(())
 }
 
 /// Each ball's apexes against the `e²` law.
@@ -650,6 +655,27 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
             args.value("spp").and_then(|v| v.parse().ok()).unwrap_or(4),
             args.flag("cpu"),
         );
+    }
+    // `--gpu`: the recording on the device; `--still T`: one frame at T s,
+    // on the device with `--gpu`, else on the CPU tracer
+    #[cfg(feature = "view")]
+    if let Some(t) = args.value("still").and_then(|v| v.parse().ok()) {
+        let path = args.out().join("court_still.png");
+        let a = scene::scene(&Params::default())?;
+        let size = match args.value("size").and_then(|v| v.split_once('x')) {
+            Some((w, h)) => (w.parse()?, h.parse()?),
+            None => (a.parameter_or("still_w", 1920.0) as u32, a.parameter_or("still_h", 1080.0) as u32),
+        };
+        let spp = args.value("spp").and_then(|v| v.parse().ok()).unwrap_or(a.parameter_or("still_spp", 512.0) as u32);
+        return match args.flag("gpu") {
+            true => game::still_gpu(&path, t, size, spp),
+            false => game::still(&path, t, size, spp),
+        };
+    }
+    #[cfg(feature = "view")]
+    if args.flag("gpu") {
+        let frames = args.value("frames").and_then(|v| v.parse().ok());
+        return game::frames_gpu(args.out(), frames, args.value("spp").and_then(|v| v.parse().ok()));
     }
     if args.flag("bake") {
         return bake::run(scene::scene(&Params::default())?, args.out());

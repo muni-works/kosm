@@ -757,6 +757,57 @@ pub fn still_gpu(
     Ok(())
 }
 
+/// The recording, traced on the GPU: `kosm run court --gpu`.
+///
+/// [`still_gpu`] once per frame, with the court packed once. Each frame is
+/// its own converged picture — the history is cleared at the cut and `passes`
+/// samples folded into it, denoised on the device — so nothing ghosts from
+/// one frame into the next. The shutter is the CPU tier's alone.
+pub fn frames_gpu(out: &std::path::Path, frames: Option<usize>, passes: Option<u32>) -> anyhow::Result<()> {
+    let scene = CourtScene::bundled()?;
+    for warning in &scene.authored.warnings {
+        println!("scene  {warning}");
+    }
+    let stage = render::Scene::new(&scene.authored, scene.ball_r)?;
+    let camera = authored_camera(&scene);
+    let a = &scene.authored;
+    let size = (a.parameter_or("render_w", 960.0) as u32, a.parameter_or("render_h", 540.0) as u32);
+    let passes = passes.unwrap_or(a.parameter_or("render_spp", 64.0) as u32).max(1);
+    let frames = frames.unwrap_or_else(|| scene.frames());
+    let ctx = vcad_kernel_gpu::GpuContext::init_blocking().map_err(|e| anyhow::anyhow!("no GPU adapter: {e}"))?;
+    let mut gpu = court_gpu::Stage::new(&stage, &ctx.device, &ctx.queue, a.parameter_or("max_depth", 6.0).max(1.0) as u32)?;
+    gpu.always_denoise();
+
+    let dir = out.join("court");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let mut court = Court::from_scene(&scene)?;
+    let steps_per_frame = (1.0 / scene.fps / scene.dt).round().max(1.0) as usize;
+    println!("render {}×{} over {passes} gpu passes a frame, {frames} frames", size.0, size.1);
+    let t0 = Instant::now();
+    for k in 0..frames {
+        for _ in 0..steps_per_frame {
+            court.step();
+        }
+        let frame = super::snapshot(&court);
+        gpu.reset_sequence()?;
+        for _ in 0..passes {
+            gpu.accumulate(&stage, &frame, k as u64 + 1, &camera, size, 1)?;
+        }
+        let rgba = gpu.read_target()?;
+        image::RgbaImage::from_raw(size.0, size.1, rgba)
+            .ok_or_else(|| anyhow::anyhow!("the target texture is the wrong size"))?
+            .save(dir.join(format!("frame_{k:03}.png")))?;
+        if k % 30 == 0 {
+            println!("render frame {k} of {frames}: {:.2} s per frame", t0.elapsed().as_secs_f64() / (k + 1) as f64);
+        }
+    }
+    println!("court  {frames} frames on the gpu in {:.1} s", t0.elapsed().as_secs_f64());
+    super::report(&scene, &court);
+    super::encode(out, &dir, scene.fps, frames);
+    Ok(())
+}
+
 /// A scripted orbit, headless: converge, move the camera, and ask the device
 /// what the move cost.
 ///
