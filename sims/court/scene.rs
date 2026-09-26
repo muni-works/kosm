@@ -187,6 +187,16 @@ pub fn scene(params: &Params) -> anyhow::Result<Built> {
         b.param("light_w_mm", 1200.0);
         b.param("light_l_mm", 600.0);
         b.param("light_radiance", 30.0);
+        // and washers round the walls, dimmer than the block: the room is
+        // still dark next to the key, but a bounce off a wall or the ceiling
+        // lands somewhere you can see
+        b.param("light_wash_n", 8.0);
+        b.param("light_wash_radiance", 25.0);
+        b.param("light_wash_off_mm", 1800.0);
+        b.param("light_wash_tilt_deg", 20.0);
+        b.param("light_wash_z_mm", 8600.0);
+        b.param("light_wash_w_mm", 300.0);
+        b.param("light_wash_l_mm", 1800.0);
         b.param("env_radiance", 0.004);
 
         // ---- daylight -------------------------------------------------------

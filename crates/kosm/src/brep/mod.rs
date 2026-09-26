@@ -230,6 +230,43 @@ impl Scene {
                 });
             }
         }
+        // wall washers: `light_wash_n` strips along each long wall (the short
+        // walls get as many as fit at the same pitch), `light_wash_off_mm` in
+        // from it just under the ceiling, tilted `light_wash_tilt_deg` from
+        // straight down towards the wall — so the walls catch a gradient from
+        // the top down instead of falling off into the dark. Off by default.
+        let wash_n = a.parameter_or("light_wash_n", 0.0).max(0.0) as usize;
+        if wash_n > 0 {
+            let wash = a.parameter_or("light_wash_radiance", 12.0) as f32;
+            let off = a.parameter_or("light_wash_off_mm", 1500.0);
+            let (tilt, wl) = (a.parameter_or("light_wash_tilt_deg", 35.0).to_radians(), a.parameter_or("light_wash_l_mm", 1800.0));
+            let ww = a.parameter_or("light_wash_w_mm", 300.0);
+            let z = a.parameter_or("light_wash_z_mm", h - 400.0);
+            let pitch = 2.0 * wx / wash_n as f64;
+            // (along the wall, the way out to it, how far out, how long the wall)
+            let walls = [
+                (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), wy, wx),
+                (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, -1.0, 0.0), wy, wx),
+                (Vec3::new(0.0, 1.0, 0.0), Vec3::new(1.0, 0.0, 0.0), wx, wy),
+                (Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), wx, wy),
+            ];
+            for (along, out, reach, half) in walls {
+                let n = ((2.0 * half / pitch).round() as usize).max(1);
+                let normal = out * tilt.sin() - Vec3::new(0.0, 0.0, tilt.cos());
+                // u along the wall, v across the strip; u × v is the normal
+                let across = normal.cross(along).normalize();
+                for i in 0..n {
+                    let s = ((i as f64 + 0.5) / n as f64 * 2.0 - 1.0) * half;
+                    let c = along * s + out * (reach - off);
+                    lights.push(AreaLight {
+                        center: Point3::new(c.x, c.y, z),
+                        u: along * (0.5 * wl),
+                        v: across * (0.5 * ww),
+                        emission: [wash; 3],
+                    });
+                }
+            }
+        }
 
         // a ball root is the ball; without one, a sphere of the right size
         if ball.is_empty() {
