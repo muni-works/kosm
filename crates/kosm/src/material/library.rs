@@ -118,6 +118,8 @@ const NAMES: &[&str] = &[
     "window",
     "paint",
     "key",
+    "ball",
+    "ball-seams",
     // the cove's costume
     "cloak",
     "cream",
@@ -880,6 +882,39 @@ fn build(key: &str) -> Option<Material> {
             .rub(0.55, 0.45)
             .look([0.55, 0.20, 0.18], 0.25)
             .cite(measured(WOOD), estimated("paint on a lacquered maple floor"), estimated(LOOK))
+            .done(),
+        // The ball is a body, not a skin: a composite-leather cover over
+        // nylon windings and a butyl bladder at 7.5–8.5 psi, so the density is
+        // the inflated ball's bulk — 620 g over a 120 mm sphere — and the
+        // bounce is the rulebook's own drop test, not the cover's. The
+        // stiffness is the air's: 2π r p at 55 kPa gauge, about 40 kN/m.
+        // The orange is the pebbled cover in linear RGB, the one `kosm::brep`
+        // draws it with.
+        "ball" | "basketball" => B::new("ball")
+            .mech(86.0, 0.03e9, 0.49, 0.10)
+            .rub(0.6, 0.77)
+            .look([0.58, 0.24, 0.08], 0.62)
+            .stiffness(4.0e4)
+            .cite(
+                measured(
+                    "NBA Official Rules, Rule 2: a size-7 ball, 567–650 g, 749–780 mm round, \
+                     dropped 6 ft to rebound 49–54 in on hardwood (e 0.75–0.79)",
+                ),
+                estimated("opaque"),
+                estimated("a pebbled composite-leather cover, Spalding orange"),
+            )
+            .done(),
+        // The channels between the panels: black rubber, the bladder's own
+        // compound brought to the surface.
+        "ball-seams" | "seam" => B::new("ball-seams")
+            .mech(1100.0, 0.01e9, 0.49, 0.20)
+            .rub(0.9, 0.77)
+            .look([0.03, 0.025, 0.02], 0.7)
+            .cite(
+                measured(&format!("{ASHBY} (vulcanised natural rubber)")),
+                estimated("opaque"),
+                estimated("carbon-black rubber"),
+            )
             .done(),
 
         // ── the cove's costume ────────────────────────────────────────────
