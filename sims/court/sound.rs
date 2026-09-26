@@ -1320,7 +1320,7 @@ impl GymAcoustics {
     /// A `RoomSpec` for a listener at `ear` (world), turned by `turn` quarter
     /// turns about z so that the ears lie along the room's x — see
     /// [`Listener::turn`].
-    fn room(&self, ear: Vec3, turn: usize) -> RoomSpec {
+    pub(super) fn room(&self, ear: Vec3, turn: usize) -> RoomSpec {
         let dims = if turn % 2 == 0 { [2.0 * self.hx, 2.0 * self.hy, self.h] } else { [2.0 * self.hy, 2.0 * self.hx, self.h] };
         RoomSpec {
             dims,
@@ -1333,7 +1333,7 @@ impl GymAcoustics {
     }
 
     /// World → room frame: quarter-turned, corner at the origin.
-    fn place(&self, p: Vec3, turn: usize) -> [f64; 3] {
+    pub(super) fn place(&self, p: Vec3, turn: usize) -> [f64; 3] {
         let (x, y) = rotate(p.x, p.y, turn);
         let (hx, hy) = if turn % 2 == 0 { (self.hx, self.hy) } else { (self.hy, self.hx) };
         [(x + hx).clamp(0.05, 2.0 * hx - 0.05), (y + hy).clamp(0.05, 2.0 * hy - 0.05), p.z.clamp(0.02, self.h - 0.05)]
