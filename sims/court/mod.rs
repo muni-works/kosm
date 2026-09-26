@@ -30,6 +30,7 @@ pub mod net;
 pub mod aim;
 pub mod bake;
 pub mod parts;
+pub mod trick;
 
 /// The court in a window, and the GPU tier behind it. `--view`.
 #[cfg(feature = "view")]
@@ -650,6 +651,9 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
             args.value("spp").and_then(|v| v.parse().ok()).unwrap_or(4),
             args.flag("cpu"),
         );
+    }
+    if args.flag("trick") {
+        return trick::run(args);
     }
     if args.flag("bake") {
         return bake::run(scene::scene(&Params::default())?, args.out());
