@@ -35,8 +35,8 @@
 //! swallows the ball, and that is why it is quiet. On top of the air's force
 //! the rubber wall **slaps** ([`BallVoice::slap`]): the patch it lands with
 //! is stopped from full speed in the first third of a millisecond — a
-//! sliver of the impulse, but most of what a structure is driven by above
-//! ~1 kHz.
+//! sliver of the impulse, but most of what a flat surface is driven by
+//! above ~1 kHz.
 //!
 //! **The voices**, each justified where it is built:
 //!
@@ -344,24 +344,50 @@ impl BallVoice {
     /// On anything **flat** the ball is the linear spring `k = 2πRp` above,
     /// in series with the surface's own local stiffness, and this is the
     /// half-sine exactly. On the **rim** it is not: the ball is pressed over a
-    /// rod of diameter `d`, the contact is a strip `d` wide and `2√(2Rx)`
-    /// long, and the force is `p·d·2√(2Rx)` — a square-root spring, soft at
-    /// first contact and stiffening as the ball wraps the rod. The force
-    /// then rises as `√t`, not `t`: a sharper corner, a spectrum that falls
-    /// as `f^{−3/2}` rather than `f^{−2}`, a longer contact (the ball sinks
-    /// deep over a rim), and a patch that is a groove of volume
-    /// `(4/3)·d·√(2R)·x^{3/2}` instead of a cap.
+    /// rod of diameter `d`, the contact is a strip `2ℓ = 2√(2Rx)` long, and
+    /// the wall wraps the rod into a groove.
+    ///
+    /// **The groove, derived.** A basketball's carcass is nylon-wound: its
+    /// wall does not stretch, so at a pressure that barely moves the work
+    /// done is `F·dx = p·dV` and the force is `p` times the volume the rod
+    /// takes per unit of travel. Two things take it. (i) The groove itself,
+    /// `d` wide over the strip: `dV = d·2ℓ·dx`. (ii) The groove's walls: the
+    /// wall wrapped down each side of the rod to depth `h(y) = x − y²/2R`
+    /// has area `2∫h dy = (8/3)·x·ℓ`, and that wall is drawn in from the
+    /// rest of the ball, which stays a sphere and loses volume at
+    /// `dV/dA = R/2` for every square metre it gives up. `d/dx` of
+    /// `(R/2)(8/3)xℓ` is `(R/2)·4ℓ`. So
+    ///
+    /// `F = 2ℓ·p·(d + R) = 2√(2Rx)·(p·d + 2T)`,  `T = pR/2`,
+    ///
+    /// which is the same thing read as forces: the pressure on the strip,
+    /// plus the wall's tension `T` pulling straight down both sides of the
+    /// rod (a groove whose walls hang vertical: the wall's bending length
+    /// `√(B/T)` is ~3 mm for 4 mm of rubber at `T` = 3 kN/m, under the rod's
+    /// 8 mm radius, so it wraps the rod rather than bridging it). The
+    /// tension term is `R/d` ≈ 7.5 times the pressure term. On a **flat**
+    /// the same bookkeeping gives nothing extra — the flattened disc has the
+    /// area of the cap it replaces to first order in `x/R` — and the floor
+    /// law is untouched. The groove's pressure is `√x`-soft at first touch,
+    /// so the force still rises as `√t` (a spectrum falling as `f^{−3/2}`);
+    /// the patch pushes the groove's `(4/3)·d·√(2R)·x^{3/2}` into the cavity
+    /// locally and the ball shrinks by `(4/3)·R·√(2R)·x^{3/2}` all over (a
+    /// source only the breathing modes hear).
     pub fn squash(&self, speed: f64, law: Law) -> Squash {
         let v0 = speed.max(1e-3);
         let (k_eff, c_rod) = match law {
             Law::Flat(ks) => (1.0 / (1.0 / self.k + 1.0 / ks), 0.0),
-            Law::Rod(d) => (0.0, self.p_gauge * d * 2.0 * (2.0 * self.r).sqrt()),
+            Law::Rod(d) => (0.0, self.p_gauge * (d + self.r) * 2.0 * (2.0 * self.r).sqrt()),
         };
         let force = |x: f64| if c_rod > 0.0 { c_rod * x.max(0.0).sqrt() } else { k_eff * x };
         let volume = |x: f64| match law {
             // the ball's share of the squash is F/k_ball
             Law::Flat(_) => std::f64::consts::PI * self.r * (force(x) / self.k).powi(2),
             Law::Rod(d) => 4.0 / 3.0 * d * (2.0 * self.r).sqrt() * x.max(0.0).powf(1.5),
+        };
+        let shrink = |x: f64| match law {
+            Law::Flat(_) => 0.0,
+            Law::Rod(_) => 4.0 / 3.0 * self.r * (2.0 * self.r).sqrt() * x.max(0.0).powf(1.5),
         };
         // a step small against either law's time scale
         let est = match law {
@@ -371,7 +397,7 @@ impl BallVoice {
         let h = est / 8192.0;
         let every = 8;
         let (mut x, mut v) = (0.0_f64, v0);
-        let (mut f_s, mut v_s) = (vec![0.0], vec![0.0]);
+        let (mut f_s, mut v_s, mut s_s) = (vec![0.0], vec![0.0], vec![0.0]);
         let mut k = 0usize;
         loop {
             // velocity Verlet
@@ -386,13 +412,15 @@ impl BallVoice {
             if k % every == 0 {
                 f_s.push(force(x));
                 v_s.push(volume(x));
+                s_s.push(shrink(x));
             }
         }
         f_s.push(0.0);
         v_s.push(0.0);
+        s_s.push(0.0);
         let dt = h * every as f64;
         let (slap_dt, slap) = self.slap(v0, law);
-        Squash { dt, tc: k as f64 * h, force: f_s, volume: v_s, slap_dt, slap, cover_hz: self.cover_hz() }
+        Squash { dt, tc: k as f64 * h, force: f_s, volume: v_s, shrink: s_s, slap_dt, slap, cover_hz: self.cover_hz() }
     }
 
     /// The **slap**: the ball's wall arriving. The pressure force above is
@@ -411,9 +439,10 @@ impl BallVoice {
     ///
     /// The impulse is small (0.01–0.02 N·s of ~5) but it is delivered in a
     /// third of a millisecond, so above ~500 Hz it is most of the drive a
-    /// structure sees — the "smack" of a basketball on hardwood and the
-    /// clank on a rim. Cross measured the same thing for tennis balls on a
-    /// piezo force plate: half the peak force in the first 0.2 ms, from
+    /// flat surface sees — the "smack" of a basketball on hardwood. Over a
+    /// rim the groove already has a sharp corner and the slap is a
+    /// correction to it. Cross measured the same thing for tennis balls on
+    /// a piezo force plate: half the peak force in the first 0.2 ms, from
     /// compressing the cover and wall at the contact before the wall bends
     /// (*Dynamic properties of tennis balls*, Sports Eng. 2, 23 (1999)). No
     /// force-plate trace resolves it for a basketball; this is the model, and
@@ -461,12 +490,28 @@ impl BallVoice {
         // and the whole wall's, from the deceleration: `(4πa²/3)·F/m`
         let slosh = sq.force.iter().map(|f| 4.0 * std::f64::consts::PI * self.a * self.a / 3.0 * f / self.m);
         let both: Vec<f64> = patch.iter().zip(slosh).map(|(p, s)| p + s).collect();
+        // the uniform shrink (over a rod) couples to l = 0 alone, and there
+        // exactly as a patch would: ψ is j₀(z) all over the wall
+        let breathe: Vec<f64> = (0..n)
+            .map(|i| {
+                let acc = if i == 0 || i + 1 >= n {
+                    0.0
+                } else {
+                    (sq.shrink[i + 1] - 2.0 * sq.shrink[i] + sq.shrink[i - 1]) / (sq.dt * sq.dt)
+                };
+                patch[i] + acc
+            })
+            .collect();
         for m in &self.cavity {
             if m.hz < AUDIBLE.0 || m.hz > AUDIBLE.1 {
                 continue;
             }
             let w = 2.0 * std::f64::consts::PI * m.hz;
-            let d = if m.l == 1 { &both } else { &patch };
+            let d = match m.l {
+                0 => &breathe,
+                1 => &both,
+                _ => &patch,
+            };
             let jl = sph_j(m.l, m.z);
             let lam_v = cavity_norm(m.l, m.z) * self.volume();
             // pressure at the wall, at the pole
@@ -514,6 +559,9 @@ pub struct Squash {
     pub force: Vec<f64>,
     /// Volume the patch has pushed into the cavity (m³).
     pub volume: Vec<f64>,
+    /// Volume the whole ball has lost to the groove's walls (m³): a uniform
+    /// shrink, zero on a flat.
+    pub shrink: Vec<f64>,
     /// The wall's slap ([`BallVoice::slap`]): impulses (N·s) `slap_dt` apart
     /// from first touch.
     pub slap_dt: f64,
@@ -687,7 +735,8 @@ pub fn ring_torsion_hz(n: usize, e: f64, nu: f64, rho: f64, big_r: f64) -> f64 {
 /// `preload`: the spring's net hold at the tip, gravity included, because
 /// that is what the release test measures. A **positive-lock** rim is
 /// therefore shut against its seat for any load under the release — and a
-/// ball on a rim, a soft 620 g spring, peaks at 150–300 N. So on a shot the
+/// ball on a rim, a 620 g spring, peaks at 800–900 N on the ball and 400–
+/// 550 N down at the tip (a free throw's rim hits). So on a shot the
 /// seat never opens, nothing knocks, and this oscillator says so: its only
 /// output is knocks, and it makes none. It knocks on a dunk, a hang, a
 /// worn or slack rim (`preload` small, `gap` open), which is what it is for.
@@ -2025,23 +2074,49 @@ fn knock_strands(voices: &Voices, knocks: &[Knock]) -> Vec<Strand> {
 /// [`Squash`] is elastic (impulse `2mv`), the rollout's impulse is
 /// `(1+e)mv`, and everything is scaled by the rollout's.
 fn tones_of(voices: &Voices, imp: &Impact) -> (f64, Vec<Tone>, Vec<Strand>) {
+    let (tc, ball, strands, _) = tones_budgeted(voices, imp);
+    (tc, ball, strands)
+}
+
+/// What a strike asked of the structure and what it had to give (J): the
+/// modal energies `Σ J_n²/2M_n` the impulse picture would leave, and the
+/// normal kinetic energy the ball lost, `½mv² − ½m(J/m − v)²`.
+#[derive(Clone, Copy, Debug)]
+pub struct Budget {
+    pub asked: f64,
+    pub lost: f64,
+}
+
+/// [`tones_of`], and the energy check it made.
+///
+/// The impulse picture — each mode handed `J·P̂(f)`, the ball gone before
+/// it moves — holds while the mode's modal mass is large against the ball
+/// or its period short against the touch. Over a rim neither holds for the
+/// lowest ring modes (1.2 kg of modal mass at 150 Hz, against a 0.62 kg
+/// ball on for 8 ms): taken literally it would leave more energy in the
+/// ring than the ball arrived with. The structure can take at most what the
+/// ball's normal motion lost; when the modal sum asks for more, the
+/// structure's tones are scaled down to it, and that is the only thing the
+/// scaling does.
+fn tones_budgeted(voices: &Voices, imp: &Impact) -> (f64, Vec<Tone>, Vec<Strand>, Budget) {
     let bank = &voices.banks[&imp.voice];
     let sq = voices.ball.squash(imp.speed, bank.law);
     let scale = imp.impulse / sq.impulse().max(1e-12);
     let ball: Vec<Tone> = voices.ball.ring(&sq).into_iter().map(|t| Tone { amp: t.amp * scale, ..t }).collect();
     let mut main = Vec::new();
     let hit = |hz: f64| imp.impulse * sq.drive_at(hz);
-    strike(&mut main, &bank.modes, bank.panel.uv(imp.at), &hit);
+    let mut asked = strike(&mut main, &bank.modes, bank.panel.uv(imp.at), &hit);
     let mut strands = Vec::new();
     if imp.voice == Voice::Rim {
         let mount = &voices.mount;
-        strike(&mut main, &mount.torsion, [0.5, 0.5], &hit);
+        // the torsion gains carry the tangential share; its energy wants it squared
+        asked += RIM_TANGENTIAL.powi(2) * strike(&mut main, &mount.torsion, [0.5, 0.5], &hit);
         let pass = |hz: f64| BRACKET * hit(hz) / (1.0 + (hz / mount.ring_hz).powi(4)).sqrt();
         let glass = &voices.banks[&Voice::Glass];
         let pole = &voices.banks[&Voice::Stanchion];
-        strike(&mut main, &glass.modes, glass.panel.uv(mount.at), &pass);
-        strike(&mut main, &pole.modes, pole.panel.uv(mount.at), &pass);
-        strike(&mut main, &mount.flange.modes, mount.flange.panel.uv(mount.at), &pass);
+        asked += strike(&mut main, &glass.modes, glass.panel.uv(mount.at), &pass);
+        asked += strike(&mut main, &pole.modes, pole.panel.uv(mount.at), &pass);
+        asked += strike(&mut main, &mount.flange.modes, mount.flange.panel.uv(mount.at), &pass);
 
         // the hinge: the ball's force, down and at the tip, drives it
         let arm = ((mount.hinge_x - imp.at.x) / mount.lever).clamp(0.0, 1.0);
@@ -2049,8 +2124,12 @@ fn tones_of(voices: &Voices, imp: &Impact) -> (f64, Vec<Tone>, Vec<Strand>) {
         let run = mount.rattle.run(&drive, sq.dt, 0.3, 1.0 / (16.0 * SR));
         strands.extend(knock_strands(voices, &run.knocks));
     }
+    let m = voices.ball.m;
+    let lost = 0.5 * m * imp.speed * imp.speed - 0.5 * m * (imp.impulse / m - imp.speed).powi(2);
+    let cap = (lost.max(0.0) / asked.max(1e-30)).sqrt().min(1.0);
+    let main = main.into_iter().map(|t| Tone { amp: t.amp * cap, ..t }).collect();
     strands.insert(0, Strand { delay: 0.0, attack: sq.tc, tones: main });
-    (sq.tc, ball, strands)
+    (sq.tc, ball, strands, Budget { asked, lost })
 }
 
 /// Render what the rollout heard, for a listener that may move.
@@ -2477,6 +2556,18 @@ fn rim_study(out: &Path, base: &Built, gym: &GymAcoustics, listener: &dyn Fn(f64
             let arm = ((m.hinge_x - i.at.x) / m.lever).clamp(0.0, 1.0);
             let drive: Vec<f64> = sq.force.iter().map(|f| f * i.impulse / sq.impulse() * i.normal.z * arm).collect();
             let run = m.rattle.run(&drive, sq.dt, 0.3, 1.0 / (16.0 * SR));
+            let (_, _, _, b) = tones_budgeted(voices, i);
+            let scaled = if b.asked > b.lost { format!(" (scaled by {:.2})", (b.lost / b.asked).sqrt()) } else { String::new() };
+            println!(
+                "rim      the {:.3} s hit: contact {:.1} ms, peak {:.0} N (elastic, {:.2} m/s); the structure's modes asked {:.2} J of the {:.2} J the ball lost{}",
+                i.t,
+                sq.tc * 1e3,
+                sq.force.iter().fold(0.0, |p: f64, v| p.max(*v)),
+                i.speed,
+                b.asked,
+                b.lost,
+                scaled
+            );
             println!(
                 "rim      the hinge under the {:.3} s hit: peak {:.0} N at the tip ({:.0} % out along the lever) against a {:.0} N release; lifted {:.2} mm; {} knocks",
                 i.t,
@@ -2746,11 +2837,22 @@ mod tests {
             let (a, b) = (sq.spectrum_at(hz), half_sine_ft(hz, tc));
             assert!((a - b).abs() < 2e-3 * b.max(1e-3), "{hz} Hz: {a} vs {b}");
         }
-        // over a rim the ball sinks deeper, stays longer, and the √x corner
-        // keeps more of the top end than a half-sine of the same length
+        // over a rim the √x corner keeps more of the top end than a
+        // half-sine of the same length. The contact used to be the longer
+        // one (41 ms at 5.4 m/s, the pressure on a 16 mm strip alone); with
+        // the groove's walls hanging on the wall's tension (`2T = pR` per
+        // metre of strip, 7.5× the strip's `p·d`) the rim is the stiffer
+        // surface once the ball is a centimetre in, and the touch is shorter
+        // than the floor's — derived in `squash`, not fitted
         let rod = ball.squash(5.0, Law::Rod(0.016));
-        assert!(rod.tc > sq.tc);
+        assert!(rod.tc < sq.tc && rod.tc > 0.4 * sq.tc, "{} vs {}", rod.tc, sq.tc);
         assert!(rod.spectrum_at(800.0) > half_sine_ft(800.0, rod.tc));
+        // the closed form: F = c√x with c = 2√(2R)·p·(d + R), so the depth
+        // is x = (3mv²/4c)^{2/3} and the peak force c√x
+        let c = 2.0 * (2.0 * 0.12_f64).sqrt() * ball.p_gauge * (0.016 + 0.12);
+        let x = (3.0 * 0.62 * 25.0 / (4.0 * c)).powf(2.0 / 3.0);
+        let peak = rod.force.iter().fold(0.0, |p: f64, f| p.max(*f));
+        assert!((peak / (c * x.sqrt()) - 1.0).abs() < 1e-2, "{peak} vs {}", c * x.sqrt());
     }
 
     fn regulation() -> Rattle {
@@ -2821,10 +2923,17 @@ mod tests {
         let j: f64 = rod.slap.iter().sum();
         assert!(j > 0.0 && j < 0.01 * rod.impulse(), "{j}");
         assert!(rod.slap_dt * (rod.slap.len() as f64) < 1e-3);
-        // so it is most of the drive in the clang's band
+        // over a rod it is a correction, not the drive: the groove's walls
+        // give the air's force a sharp corner of its own, and the slap adds
+        // to it or cancels part of it by phase — a few tens of per cent
         for hz in [1500.0, 2000.0, 3000.0] {
-            assert!(rod.drive_at(hz) > 1.5 * rod.spectrum_at(hz), "{hz}: {} vs {}", rod.drive_at(hz), rod.spectrum_at(hz));
+            let r = rod.drive_at(hz) / rod.spectrum_at(hz);
+            assert!((0.5..2.0).contains(&r) && (r - 1.0).abs() > 0.05, "{hz}: ×{r}");
         }
+        // on the floor, under a half-sine that has fallen as 1/f², it is
+        // most of what the floor is driven by up there
+        let flat = ball.squash(5.0, Law::Flat(f64::INFINITY));
+        assert!(flat.drive_at(2000.0) > 2.0 * flat.spectrum_at(2000.0));
         // a pad cushions it away
         assert!(ball.squash(5.0, Law::Flat(2e3)).slap.iter().all(|j| *j == 0.0));
         // and the ring's partials above a kilohertz leave through the glass
