@@ -175,6 +175,29 @@ position into the guide planes, and the reprojection uses it instead of the
 instance table. It is the same data an instance supplies, per pixel instead
 of per instance, and the rigid path is untouched.
 
+*As built (phase 3).* Three things the sketch did not have:
+
+- **A displacement, not a position.** Plane 5's spare `.yzw` carries
+  previous minus current. The reprojection rebuilds a pixel's point from the
+  *centre* ray at the guide depth while the hit came down the jittered ray,
+  so an absolute previous position would smuggle the jitter into the lookup.
+- **One hit id per mesh** (`0xF00001 + m` in the guide plane), not per
+  triangle, so a point that crosses a triangle edge between frames still
+  matches itself; the id says "the motion is beside me".
+- **The turn caps the history.** Following the point exactly is not enough
+  on a surface that turns: its lighting turns with it, and a flexing
+  forearm's terminator swept along it as a smear under a carried history.
+  The integrator writes how far the hit's triangle turned (radians, the
+  budget plane's spare `.y`), and a mesh pixel keeps at most
+  `MESH_TURN_BUDGET / turn` samples (0.05 rad). A rigid instance escaped this
+  only by accident — the sphere chain restarts at every primitive boundary.
+
+Measured (`tests/gpu_skin_history.rs`, forearm flexing ~3° a frame, 128×96,
+frames 4–24 against each pose converged at 256 spp, 8-bit codes over the
+forearm's own pixels): the rigid sphere chain with `InstanceMotion` 5.9 error
+/ 6.2 flicker; the mesh with no motion vectors 10.5 / 7.3; the mesh with
+them, uncapped, 7.6 / 7.1; with the turn cap, 5.1 / 5.6.
+
 ## The body
 
 A parametric body model, fitted, not modelled:

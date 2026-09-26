@@ -345,6 +345,56 @@ fn guide_id(i: u32) -> u32 {
 }
 
 // The same, off the previous pass's copy.
+// A posed mesh's hit id: `meshes.wgsl`'s `GUIDE_ID_MESH_BASE` plus the mesh,
+// biased by one. A pixel carrying one has no instance to move it by; the
+// integrator wrote how far its point moved (previous minus current) into
+// plane 5's `.yzw`.
+const GUIDE_ID_MESH_BASE: u32 = 0x00F00000u;
+const GUIDE_ID_MESH_END: u32 = 0x00F00101u;
+
+fn is_mesh_guide_id(id: u32) -> bool {
+    return id > GUIDE_ID_MESH_BASE && id < GUIDE_ID_MESH_END;
+}
+
+fn guide_mesh_motion(i: u32) -> vec3<f32> {
+    return guides[5u * n_pixels() + i].yzw;
+}
+
+// How far the mesh's surface turned under this pixel since the last frame,
+// radians: the integrator writes it into the budget plane's spare `.y`.
+fn guide_mesh_turn(i: u32) -> f32 {
+    return guides[3u * n_pixels() + i].y;
+}
+
+// How much turn a carried history may span. A surface that turns sees its
+// lights from somewhere else, so a point's shading moves under it even when
+// the reprojection has found the point exactly — the forearm's terminator
+// sweeps along the forearm as it flexes. A rigid instance in this pass
+// happens to escape that by restarting at its primitive boundaries; a mesh
+// has none, and carried its whole history across the turn. So a mesh pixel
+// keeps at most `MESH_TURN_BUDGET / turn` samples — about three degrees of
+// turn — and a translating mesh, which does not turn, keeps all of it.
+//
+// Measured in `tests/gpu_skin_history.rs` (the forearm flexing ~3° a frame,
+// error against the converged frame in 8-bit codes): uncapped 7.6, budget
+// 0.2 rad 7.2, 0.1 6.3, 0.05 5.1, 0.02 4.2; the rigid sphere chain 5.9. The
+// trend favours shorter still, but a slow turn at a tiny budget keeps too
+// little to denoise; 0.05 is the first that beats the rigid baseline, and
+// is to be re-measured on a body under the court's lights.
+const MESH_TURN_BUDGET: f32 = 0.05;
+
+// The history length a mesh pixel may carry, or no limit off the mesh.
+fn mesh_turn_cap(i: u32, id: u32) -> f32 {
+    if !is_mesh_guide_id(id) {
+        return 1e9;
+    }
+    let turn = guide_mesh_turn(i);
+    if turn <= 0.0 {
+        return 1e9;
+    }
+    return max(MESH_TURN_BUDGET / turn, 1.0);
+}
+
 fn prev_guide_id(j: u32) -> u32 {
     return u32(max(prev_guides[n_pixels() + j].w, 0.0));
 }
@@ -499,6 +549,12 @@ fn reproject(@builtin(global_invocation_id) gid: vec3<u32>) {
         p = motion_point(inst, p_now);
         n_now = motion_dir(inst, n_now);
     }
+    // A posed mesh moves per point, not per instance, and the integrator
+    // wrote where this one was. The normal is left as it is: the gate below
+    // allows ~25° of turn a frame, which a limb does not reach.
+    if is_mesh_guide_id(id) {
+        p = p_now + guide_mesh_motion(i);
+    }
 
     // ... and where it was on the previous frame's film.
     let v = p - params.prev_eye.xyz;
@@ -553,6 +609,7 @@ fn reproject(@builtin(global_invocation_id) gid: vec3<u32>) {
     // blends a pixel toward where *it* was shown, not toward whatever was
     // shown at its screen position.
     filtered_reproj[i] = filtered[j];
+    scratch_dst[i].x = min(scratch_dst[i].x, mesh_turn_cap(i, id));
 }
 
 // ─── the stabilizers, shared by the summed fold and the per-lobe folds ──
@@ -1403,6 +1460,12 @@ fn reproject_find(gid: vec3<u32>, i: u32, virtual_t: f32) -> i32 {
         p = motion_point(inst, p_now);
         n_now = motion_dir(inst, n_now);
     }
+    // A posed mesh moves per point, not per instance, and the integrator
+    // wrote where this one was. The normal is left as it is: the gate below
+    // allows ~25° of turn a frame, which a limb does not reach.
+    if is_mesh_guide_id(id) {
+        p = p_now + guide_mesh_motion(i);
+    }
     // What is projected: the surface, or the point the reflection shows.
     var proj = p;
     if virtual_t > 0.0 {
@@ -1467,9 +1530,11 @@ fn reproject_lobes(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // The diffuse half follows the surface, exactly as `reproject` does.
     let jd = reproject_find(gid, i, 0.0);
+    let cap = mesh_turn_cap(i, guide_id(i));
     if jd >= 0 {
         lobe_gather[i] = lobe_mean[u32(jd)];
         lobe_gather[n + i] = lobe_stats[u32(jd)];
+        lobe_gather[n + i].x = min(lobe_gather[n + i].x, cap);
     }
     // The specular half follows the reflection — and, where the virtual
     // point lands on nothing it can use (a curved reflector, a point off the
@@ -1487,6 +1552,7 @@ fn reproject_lobes(@builtin(global_invocation_id) gid: vec3<u32>) {
     if js >= 0 {
         lobe_gather[2u * n + i] = lobe_mean[n + u32(js)];
         lobe_gather[3u * n + i] = lobe_stats[n + u32(js)];
+        lobe_gather[3u * n + i].x = min(lobe_gather[3u * n + i].x, cap);
     }
 }
 
