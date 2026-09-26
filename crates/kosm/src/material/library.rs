@@ -127,6 +127,11 @@ const NAMES: &[&str] = &[
     "blush",
     "ink",
     "boot",
+    // the court's shooters
+    "mannequin",
+    "jersey",
+    "jersey-red",
+    "shoe",
 ];
 
 // ── sources ───────────────────────────────────────────────────────────────
@@ -1004,6 +1009,57 @@ fn build(key: &str) -> Option<Material> {
                 measured("Ashby, Materials and Design: vegetable-tanned leather"),
                 estimated("opaque"),
                 estimated("blacked and waxed, and cool rather than warm so the feet plant the figure"),
+            )
+            .done(),
+
+        // The court's shooters are anonymous figures, so their skin is a
+        // shop mannequin's: a glass-fibre shell under a matte grey coat.
+        "mannequin" => B::new("mannequin")
+            .mech(1850.0, 20.0e9, 0.30, 0.01)
+            .rub(0.5, 0.3)
+            .look([0.30, 0.29, 0.28], 0.55)
+            .stiffness(5.0e3)
+            .cite(
+                measured(&format!("{ASHBY} (GFRP: 1750–1970 kg/m³, 15–28 GPa)")),
+                estimated("opaque"),
+                estimated("a neutral mid grey that reads against both the maple and the dark room"),
+            )
+            .done(),
+        // A basketball jersey is polyester mesh: fibre density over an open
+        // knit, a modulus six orders under the fibre's, and all loss.
+        "jersey" => B::new("jersey")
+            .mech(350.0, 5.0e6, 0.30, 0.30)
+            .rub(0.45, 0.1)
+            .look([0.80, 0.80, 0.77], 0.8)
+            .stiffness(1.0e3)
+            .cite(
+                estimated("polyester mesh knit, effective: PET fibre (1380 kg/m³) over a ~25 % fill"),
+                estimated("opaque"),
+                estimated("a home white, a little warm, so it is not the brightest thing under the panels"),
+            )
+            .done(),
+        "jersey-red" => B::new("jersey-red")
+            .mech(350.0, 5.0e6, 0.30, 0.30)
+            .rub(0.45, 0.1)
+            .look([0.45, 0.04, 0.05], 0.8)
+            .stiffness(1.0e3)
+            .cite(
+                estimated("polyester mesh knit, effective: PET fibre (1380 kg/m³) over a ~25 % fill"),
+                estimated("opaque"),
+                estimated("an away red: the one hue the court's maple, navy key and blue pads leave free"),
+            )
+            .done(),
+        // A court shoe: a gum-rubber sole under a synthetic upper. The
+        // mechanics are the sole's, because that is what touches the floor.
+        "shoe" => B::new("shoe")
+            .mech(1100.0, 0.01e9, 0.49, 0.20)
+            .rub(0.9, 0.6)
+            .look([0.05, 0.05, 0.06], 0.5)
+            .stiffness(5.0e3)
+            .cite(
+                measured(&format!("{ASHBY} (vulcanised natural rubber); {ETB}: rubber on wood")),
+                estimated("opaque"),
+                estimated("black, so the feet plant the figure on the maple"),
             )
             .done(),
 
