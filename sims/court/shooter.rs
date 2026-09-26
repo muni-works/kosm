@@ -1542,7 +1542,7 @@ impl View {
 
 /// The frame at `t`: the court stepped to it (or held at the release before
 /// it), the ball in the hand while it is, the body's solids beside the net.
-fn frame(court: &mut Court, shooter: &Shooter, t: f64) -> kosm::brep::Snapshot {
+pub(super) fn frame(court: &mut Court, shooter: &Shooter, t: f64) -> kosm::brep::Snapshot {
     while t > 0.0 && court.time() + 0.5 * court.dt() < t {
         court.step();
     }

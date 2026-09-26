@@ -2,32 +2,42 @@
 //!
 //! `trick.rs` found every different way into the hoop and drew them as lines
 //! on an atlas. This flies five of them through `Court` — the same step the
-//! archive's rollouts took, the net and all — and traces them on the GPU: a
-//! card, the shot wide from a camera placed to see its whole path, and the
-//! last moment again from the rim at 0.4×. The path is burned in as a trail,
-//! each touch marked where it happened, so the bounces read.
+//! archive's rollouts took, the net and all — and traces them on the GPU.
 //!
-//! The wide camera is searched, not authored. Every eye on a grid inside the
-//! room, looking at the middle of the path, is scored by how long the path is
-//! on screen once the field of view is opened just wide enough to hold all of
-//! it: an end-on view holds the path in a narrow field and scores nothing, a
-//! side view scores the path's own length. The rim camera stands in front of
-//! the board, square to the way the ball comes in, and pushes in through the
-//! replay.
+//! The cut, about thirty seconds: a cold open — `shooter.rs`'s guard at the
+//! line, a free throw, a swish — then the search's numbers on a card, then
+//! each trick shot in real time from a camera that follows it and again from
+//! the rim at 0.4×, then the atlas. The path is burned in as a trail, each
+//! touch marked where it happened, so the bounces read.
+//!
+//! The follow camera is planned, not searched: the whole path is known before
+//! the first frame. Every frame asks for a set of points to be on screen —
+//! the ball, where it will be a moment later, the next touch if it is close,
+//! the last one for a beat after, the rim near the end — and the eye stands
+//! off to the side of the path at a distance that makes that set fit. Eye,
+//! aim and field of view are each run through a critically damped filter
+//! forwards and then backwards (no lag, no overshoot), and the field of view
+//! is a running maximum before it is smoothed, so smoothing never lets a
+//! point it was asked to hold slip out of frame. The rim camera does the same
+//! with the ball and the ring for the slowed window around the make.
 //!
 //! `kosm run court --reel [--size WxH] [--spp N] [--only K] [--stride S]
-//! [--resume] [--trick-dir DIR]` writes `frames/` and `reel.mp4` under
-//! `--out`. `--trick-dir` is a `--trick` run's output: the opening card's
-//! numbers come from its `metrics.json`, the end card is its `atlas.png`.
-//! `--stride S` traces every S-th frame only, for a look at the cut;
-//! `--resume` keeps frames already on disk.
+//! [--resume] [--trick-dir DIR] [--music WAV]` writes `frames/`, `reel.mp4`,
+//! `reel.wav`, `reel_sound.mp4` and `cues.json` under `--out`. `--trick-dir`
+//! is a `--trick` run's output: the title card's numbers come from its
+//! `metrics.json`, the end card is its `atlas.png`. `--only K` shoots trick
+//! shot K alone (`0`: the cold open alone); `--stride S` traces every S-th
+//! frame, for a look at the cut; `--resume` keeps frames already on disk, so
+//! `--resume --music WAV` re-mixes without tracing anything.
 //!
-//! The sound is `sound.rs`'s, off the same rollout: an [`sound::Ear`] rides
+//! The sound is `sound.rs`'s, off the same rollouts: an [`sound::Ear`] rides
 //! along while each shot is flown, and every cut is rendered from its own
-//! camera — the wide from the wide's eye, the replay from the rim's, its
-//! impacts struck at the slowed times (the rings themselves are not
-//! stretched) — and laid on the reel's clock in pascals, so a rim clank is
-//! still louder than a net. One normalise at the end; `reel_sound.mp4`.
+//! camera — its impacts struck at the cut's times, a replay's at the slowed
+//! ones (the rings themselves are not stretched) — and laid on the reel's
+//! clock in pascals, so a rim clank is still louder than a net. One
+//! normalise at the end. `cues.json` is the same clock for a score (see
+//! [`mixdown`]); `--music WAV` lays one under the sound, ducked under every
+//! impact and make, as `reel_final.mp4`.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -39,21 +49,27 @@ use vcad_kernel_math::Vec3 as KVec3;
 
 use super::game::Camera;
 use super::game_gpu as court_gpu;
-use super::trick::{Canvas, Flight, Gym, group, hex, mix, text_width};
+use super::mixdown::{self, CueSheet, Cut};
+use super::shooter::{self, Kind, Profile, Shooter};
 use super::sound::{self, Heard, Listener};
+use super::trick::{Canvas, Flight, Gym, Touch, group, hex, mix, text_width};
 use super::{Court, CourtScene, scene};
 
 const FPS: f64 = 30.0;
 /// The replay's speed.
 const SLOW: f64 = 0.4;
 /// The replay: from this long before the make to this long after.
-const REPLAY: (f64, f64) = (0.6, 0.5);
-/// The wide shot runs this long past the make.
-const TAIL: f64 = 0.5;
-/// Seconds of card before each shot, over its first frame.
-const CARD: f64 = 1.6;
-/// Frames of fade at a shot's ends.
-const FADE: usize = 8;
+const REPLAY: (f64, f64) = (0.36, 0.26);
+/// The follow shot runs this long past the make.
+const TAIL: f64 = 0.35;
+/// The cold open runs this long past its swish.
+const OPEN_TAIL: f64 = 0.55;
+/// The numbers card, and the atlas, in seconds.
+const TITLE: f64 = 2.4;
+const ATLAS: f64 = 3.2;
+const END: f64 = 1.3;
+/// Frames of fade where a cut fades at all.
+const FADE: usize = 6;
 
 const KNOBS: [&str; 7] =
     ["shot_x_mm", "shot_y_mm", "shot_z_mm", "shot_speed", "shot_elev_deg", "shot_azimuth_deg", "shot_backspin_rps"];
@@ -72,6 +88,34 @@ const PICKS: [(usize, [f64; 7]); 5] = [
     (68, [3044.81, -204.99, 2109.68, 7.31311, 80.2558, 168.5388, -1.9409]),
 ];
 
+/// The court as the reel flies it: no dropped balls.
+fn params(extra: &[(&str, f64)]) -> Params {
+    let mut pairs = vec![("n_balls", 0.0)];
+    pairs.extend_from_slice(extra);
+    Params::from(pairs.as_slice())
+}
+
+/// Roll `court` to `end` (or 6 s if it never scores), listening: the centre
+/// every solver step, and what it sounded like.
+fn roll(scene: &CourtScene, end_after_make: f64) -> anyhow::Result<(Vec<(f64, Vec3)>, Heard, Option<f64>)> {
+    let mut court = Court::from_scene(scene)?;
+    let mut ear = sound::Ear::new(scene)?;
+    let mut path = vec![(0.0, court.centre(0))];
+    let end = |c: &Court| c.made_at.map(|t| t + end_after_make).unwrap_or(6.0);
+    while court.time() < end(&court) {
+        court.step();
+        ear.observe(&court);
+        path.push((court.time(), court.centre(0)));
+    }
+    Ok((path, ear.finish(), court.made_at))
+}
+
+/// Where a path is at `t`, the nearest step at or after it.
+fn at(path: &[(f64, Vec3)], t: f64) -> Vec3 {
+    let i = path.partition_point(|(s, _)| *s < t).min(path.len() - 1);
+    path[i].1
+}
+
 /// One shot, flown: the level at its knobs, where the ball went, what it hit.
 struct Take {
     cell: usize,
@@ -86,22 +130,12 @@ struct Take {
 
 impl Take {
     fn new(cell: usize, knobs: [f64; 7]) -> anyhow::Result<Self> {
-        let mut pairs: Vec<(&str, f64)> = KNOBS.iter().copied().zip(knobs).collect();
-        pairs.push(("n_balls", 0.0));
-        let scene = CourtScene::of(scene::scene(&Params::from(pairs.as_slice()))?)?;
+        let pairs: Vec<(&str, f64)> = KNOBS.iter().copied().zip(knobs).collect();
+        let scene = CourtScene::of(scene::scene(&params(&pairs))?)?;
         let shot = scene.shot.ok_or_else(|| anyhow::anyhow!("cell {cell}: no shot"))?;
         let flight = Gym::new(&scene)?.fly(&shot, false);
-        let mut court = Court::from_scene(&scene)?;
-        let mut ear = sound::Ear::new(&scene)?;
-        let mut path = vec![(0.0, court.centre(0))];
-        let end = |c: &Court| c.made_at.map(|t| t + TAIL).unwrap_or(6.0);
-        while court.time() < end(&court) {
-            court.step();
-            ear.observe(&court);
-            path.push((court.time(), court.centre(0)));
-        }
-        let heard = ear.finish();
-        let made_at = court.made_at.ok_or_else(|| anyhow::anyhow!("cell {cell}: {} misses through Court", flight.label()))?;
+        let (path, heard, made_at) = roll(&scene, TAIL)?;
+        let made_at = made_at.ok_or_else(|| anyhow::anyhow!("cell {cell}: {} misses through Court", flight.label()))?;
         println!(
             "reel   cell {cell:>3}  {:<36} Court {made_at:.3} s, trick {:.3} s",
             flight.label(),
@@ -121,10 +155,51 @@ impl Take {
     }
 
     fn at(&self, t: f64) -> Vec3 {
-        let i = self.path.partition_point(|(s, _)| *s < t).min(self.path.len() - 1);
-        self.path[i].1
+        at(&self.path, t)
     }
 }
+
+/// The cold open: a profile at the line, its free throw flown through `Court`.
+struct Open {
+    scene: CourtScene,
+    shooter: Shooter,
+    flight: Flight,
+    made_at: f64,
+    path: Vec<(f64, Vec3)>,
+    heard: Heard,
+}
+
+impl Open {
+    fn new(profile: &str) -> anyhow::Result<Self> {
+        let mut scene = CourtScene::of(scene::scene(&params(&[]))?)?;
+        let gym = Gym::new(&scene)?;
+        let profile = Profile::named(profile).ok_or_else(|| anyhow::anyhow!("no profile `{profile}`"))?;
+        let mut shooter = Shooter::new(&scene, profile, Kind::FreeThrow)?;
+        shooter.aim(&gym).ok_or_else(|| anyhow::anyhow!("the {} free throw has no make window", profile.key))?;
+        scene.shot = Some(shooter.shot);
+        let flight = gym.fly(&shooter.shot, false);
+        let (path, heard, made_at) = roll(&scene, OPEN_TAIL)?;
+        let made_at = made_at.ok_or_else(|| anyhow::anyhow!("the {} free throw misses through Court", profile.key))?;
+        println!(
+            "reel   cold open: {} free throw, {:.3} m/s at {:.0}°, {} — made at {made_at:.3} s",
+            profile.key,
+            shooter.shot.speed,
+            shooter.shot.elevation.to_degrees(),
+            flight.label()
+        );
+        Ok(Self { scene, shooter, flight, made_at, path, heard })
+    }
+
+    fn t0(&self) -> f64 {
+        self.shooter.motion.t_begin()
+    }
+
+    fn frames(&self) -> usize {
+        ((self.made_at + OPEN_TAIL - self.t0()) * FPS).ceil() as usize
+    }
+}
+
+// ---- the lens ----------------------------------------------------------------
 
 /// A pinhole, as the GPU tracer builds it: vertical field, z up, metres.
 #[derive(Clone, Copy)]
@@ -146,6 +221,10 @@ impl Lens {
         Self { eye, target, fwd, right, up, tan: (0.5 * vfov_deg.to_radians()).tan(), aspect }
     }
 
+    fn vfov(&self) -> f64 {
+        2.0 * self.tan.atan().to_degrees()
+    }
+
     /// Where `p` lands in a `w × h` picture, if it is in front of the eye.
     fn project(&self, p: Vec3, w: f64, h: f64) -> Option<(f64, f64)> {
         let d = p - self.eye;
@@ -160,82 +239,19 @@ impl Lens {
 
     fn camera(&self, exposure: f32) -> Camera {
         let mm = |v: Vec3| KVec3::new(v.x * 1e3, v.y * 1e3, v.z * 1e3);
-        Camera { eye: mm(self.eye), target: mm(self.target), fov_deg: 2.0 * self.tan.atan().to_degrees(), exposure }
+        Camera { eye: mm(self.eye), target: mm(self.target), fov_deg: self.vfov(), exposure }
     }
 }
 
-/// The wide camera: the eye inside the room that shows the most of the path.
-fn wide_lens(take: &Take, gym: &Gym, aspect: f64) -> Lens {
-    let p = &gym.plan;
-    let mut pts: Vec<Vec3> = take.path.iter().step_by(10).map(|(_, c)| *c).collect();
-    pts.push(take.scene.hoop.rim_centre);
-    let (mut lo, mut hi) = (pts[0], pts[0]);
-    for q in &pts {
-        lo = lo.component_min(*q);
-        hi = hi.component_max(*q);
-    }
-    let target = (lo + hi) * 0.5;
-    let (nx, ny) = (18, 12);
-    let mut best: Option<(f64, Lens)> = None;
-    for ix in 0..nx {
-        for iy in 0..ny {
-            for z in [2.2, 3.5, 5.0, 6.5, 8.0] {
-                let x = -p.gym_hx + 0.8 + (2.0 * p.gym_hx - 1.6) * ix as f64 / (nx - 1) as f64;
-                let y = -p.gym_hy + 0.8 + (2.0 * p.gym_hy - 1.6) * iy as f64 / (ny - 1) as f64;
-                // not in the stands, not in the board's rigging
-                if y > p.stands_y - 0.4 && x.abs() < p.stands_hx + 0.4 && z < p.stands_top + 1.2 {
-                    continue;
-                }
-                if x > p.board_x - 0.6 && x < p.pole_x + 0.6 && y.abs() < p.board_hw + 0.6 {
-                    continue;
-                }
-                let eye = Vec3::new(x, y, z);
-                if pts.iter().any(|q| (*q - eye).norm() < 2.5) {
-                    continue;
-                }
-                let unit = Lens::new(eye, target, 90.0, aspect);
-                let mut t: f64 = 0.0;
-                let mut screen = Vec::with_capacity(pts.len());
-                let mut behind = false;
-                for q in &pts {
-                    let d = *q - eye;
-                    let dz = d.dot(unit.fwd);
-                    if dz < 1.0 {
-                        behind = true;
-                        break;
-                    }
-                    let (sx, sy) = (d.dot(unit.right) / dz, d.dot(unit.up) / dz);
-                    t = t.max(sx.abs() / aspect).max(sy.abs());
-                    screen.push((sx, sy));
-                }
-                let t = t * 1.12;
-                let vfov = 2.0 * t.atan().to_degrees();
-                if behind || vfov > 80.0 {
-                    continue;
-                }
-                let length: f64 = screen.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum::<f64>() / t;
-                let score = length * (1.0 - 0.35 * vfov / 80.0);
-                if best.as_ref().is_none_or(|(s, _)| score > *s) {
-                    best = Some((score, Lens::new(eye, target, vfov, aspect)));
-                }
-            }
-        }
-    }
-    let lens = best.map(|(_, l)| l).unwrap_or_else(|| Lens::new(Vec3::new(-p.gym_hx + 1.0, -p.gym_hy + 1.0, 5.0), target, 75.0, aspect));
-    reframe(lens, &pts)
-}
-
-/// Aim and zoom `lens` so `pts` fill the picture above the lower third.
-fn reframe(mut lens: Lens, pts: &[Vec3]) -> Lens {
-    // the window the path may use, in device coordinates: a margin all round
-    // and the bottom `BAND` of the picture left to the caption
-    const BAND: f64 = 0.2;
-    let (x0, x1, y0, y1) = (-0.9, 0.9, -1.0 + 2.0 * BAND, 0.9);
+/// Aim and zoom `lens` so `pts` fill the picture with a margin, the bottom
+/// `band` of it left to a caption.
+fn reframe(mut lens: Lens, pts: &[Vec3], band: f64, fov: (f64, f64)) -> Lens {
+    let (x0, x1, y0, y1) = (-0.84, 0.84, -0.84 + 2.0 * band, 0.8);
     for _ in 0..6 {
         let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
         for q in pts {
             let d = *q - lens.eye;
-            let z = d.dot(lens.fwd).max(1e-3);
+            let z = d.dot(lens.fwd).max(0.3);
             let (x, y) = (d.dot(lens.right) / z / (lens.tan * lens.aspect), d.dot(lens.up) / z / lens.tan);
             lo = (lo.0.min(x), lo.1.min(y));
             hi = (hi.0.max(x), hi.1.max(y));
@@ -245,15 +261,165 @@ fn reframe(mut lens: Lens, pts: &[Vec3]) -> Lens {
         let dy = 0.5 * (lo.1 + hi.1) - s * 0.5 * (y0 + y1);
         let dist = (lens.target - lens.eye).norm();
         let target = lens.target + lens.right * (dx * lens.tan * lens.aspect * dist) + lens.up * (dy * lens.tan * dist);
-        let vfov = (2.0 * (lens.tan * s).atan().to_degrees()).clamp(14.0, 85.0);
+        let vfov = (2.0 * (lens.tan * s).atan().to_degrees()).clamp(fov.0, fov.1);
         lens = Lens::new(lens.eye, target, vfov, lens.aspect);
     }
     lens
 }
 
-/// The rim camera, `k` of the way through its push-in: in front of the
-/// board, square to the ball's last approach, a little under the ring.
-fn rim_lens(take: &Take, k: f64, aspect: f64) -> Lens {
+// ---- smooth camera paths -----------------------------------------------------
+
+/// A critically damped follower of `xs` (one sample a frame) at `omega`
+/// rad/s, run forwards and then backwards over the result: the two lags
+/// cancel, so the smoothed path neither trails nor overshoots its input.
+fn smooth(xs: &[f64], omega: f64) -> Vec<f64> {
+    let pass = |xs: &mut dyn Iterator<Item = f64>| -> Vec<f64> {
+        let dt = 1.0 / FPS / 4.0;
+        let mut out = Vec::new();
+        let (mut x, mut v) = (f64::NAN, 0.0);
+        for u in xs {
+            if x.is_nan() {
+                x = u;
+            }
+            for _ in 0..4 {
+                v += dt * (omega * omega * (u - x) - 2.0 * omega * v);
+                x += dt * v;
+            }
+            out.push(x);
+        }
+        out
+    };
+    let fwd = pass(&mut xs.iter().copied());
+    let mut back = pass(&mut fwd.iter().rev().copied());
+    back.reverse();
+    back
+}
+
+fn smooth3(xs: &[Vec3], omega: f64) -> Vec<Vec3> {
+    let c = |f: fn(&Vec3) -> f64| smooth(&xs.iter().map(f).collect::<Vec<_>>(), omega);
+    let (x, y, z) = (c(|v| v.x), c(|v| v.y), c(|v| v.z));
+    (0..xs.len()).map(|i| Vec3::new(x[i], y[i], z[i])).collect()
+}
+
+/// The largest of `xs` within `half` samples either side.
+fn window_max(xs: &[f64], half: usize) -> Vec<f64> {
+    (0..xs.len())
+        .map(|i| xs[i.saturating_sub(half)..(i + half + 1).min(xs.len())].iter().copied().fold(f64::MIN, f64::max))
+        .collect()
+}
+
+fn bounds(pts: &[Vec3]) -> (Vec3, Vec3) {
+    pts.iter().fold((pts[0], pts[0]), |(lo, hi), q| (lo.component_min(*q), hi.component_max(*q)))
+}
+
+/// A lens a frame from eyes that are already smooth: each frame aimed and
+/// zoomed on its point set, and the aim and field smoothed after.
+fn compose(eyes: &[Vec3], sets: &[Vec<Vec3>], aspect: f64, band: f64, fov: (f64, f64)) -> Vec<Lens> {
+    let raw: Vec<Lens> = eyes
+        .iter()
+        .zip(sets)
+        .map(|(eye, pts)| {
+            let (lo, hi) = bounds(pts);
+            reframe(Lens::new(*eye, (lo + hi) * 0.5, 50.0, aspect), pts, band, fov)
+        })
+        .collect();
+    let targets = smooth3(&raw.iter().map(|l| l.target).collect::<Vec<_>>(), 3.2);
+    // half a second either side: the field opens before a point needs it
+    let fovs = smooth(&window_max(&raw.iter().map(|l| l.vfov()).collect::<Vec<_>>(), 8), 3.2);
+    (0..raw.len()).map(|k| Lens::new(eyes[k], targets[k], fovs[k].clamp(fov.0, fov.1 + 4.0), aspect)).collect()
+}
+
+/// Keep an eye out of the walls, the stands and the board's rigging.
+fn inside(gym: &Gym, mut e: Vec3) -> Vec3 {
+    let p = &gym.plan;
+    e.x = e.x.clamp(-p.gym_hx + 0.5, p.gym_hx - 0.5);
+    e.y = e.y.clamp(-p.gym_hy + 0.5, p.gym_hy - 0.5);
+    e.z = e.z.clamp(1.2, p.gym_h - 1.0);
+    if e.y > p.stands_y - 0.4 && e.x.abs() < p.stands_hx + 0.4 {
+        e.z = e.z.max(p.stands_top + 1.2);
+    }
+    if e.x > p.board_x - 0.6 && e.x < p.pole_x + 0.6 && e.y.abs() < p.board_hw + 0.6 && e.z < p.board_z.1 + 0.8 {
+        e.y = (p.board_hw + 0.6).copysign(if e.y == 0.0 { -1.0 } else { e.y });
+    }
+    e
+}
+
+/// The follow camera for a take, one lens a frame from its release.
+fn follow(take: &Take, gym: &Gym, aspect: f64, frames: usize) -> Vec<Lens> {
+    let rim = take.scene.hoop.rim_centre;
+    let touches: Vec<(f64, Vec3)> = take.flight.before().map(|t| (t.t, t.at)).collect();
+    let ts: Vec<f64> = (0..frames).map(|k| k as f64 / FPS).collect();
+    let sets: Vec<Vec<Vec3>> = ts
+        .iter()
+        .map(|&t| {
+            let mut s = vec![take.at(t), take.at(t + 0.3)];
+            if let Some(&(_, q)) = touches.iter().find(|(tt, _)| *tt > t && *tt < t + 0.7) {
+                s.push(q);
+            }
+            if let Some(&(_, q)) = touches.iter().rev().find(|(tt, _)| *tt <= t && t - *tt < 0.35) {
+                s.push(q);
+            }
+            if take.made_at - t < 0.9 {
+                s.push(rim);
+                s.push(rim - Vec3::new(0.0, 0.0, 0.45));
+            }
+            s
+        })
+        .collect();
+    let centre: Vec<Vec3> = sets.iter().map(|s| {
+        let (lo, hi) = bounds(s);
+        (lo + hi) * 0.5
+    }).collect();
+    let extent: Vec<f64> = sets.iter().map(|s| {
+        let (lo, hi) = bounds(s);
+        (hi - lo).norm().max(1.2)
+    }).collect();
+    let centre = smooth3(&centre, 2.6);
+    let extent = smooth(&window_max(&extent, 8), 2.6);
+
+    // the side of the path the eye stands on: square to the path's main
+    // horizontal run, on whichever side has the more room
+    let (lo, hi) = bounds(&take.path.iter().map(|(_, c)| *c).chain([rim]).collect::<Vec<_>>());
+    let mid = (lo + hi) * 0.5;
+    let run = {
+        let d = rim - take.path[0].1;
+        Vec3::new(d.x, d.y, 0.0).try_normalize().unwrap_or(Vec3::new(1.0, 0.0, 0.0))
+    };
+    let perp = Vec3::new(-run.y, run.x, 0.0);
+    let room = |s: Vec3| {
+        let e = mid + s * 7.0 + Vec3::new(0.0, 0.0, 1.0);
+        -(inside(gym, e) - e).norm()
+    };
+    let side = if room(perp) >= room(-perp) { perp } else { -perp };
+
+    let dirs: Vec<Vec3> = ts
+        .iter()
+        .map(|&t| {
+            let v = take.at(t + 0.25) - take.at((t - 0.25).max(0.0));
+            let vh = Vec3::new(v.x, v.y, 0.0);
+            let local = Vec3::new(-vh.y, vh.x, 0.0).try_normalize().unwrap_or(side);
+            let local = if local.dot(side) < 0.0 { -local } else { local };
+            // a mostly vertical stretch has no side of its own
+            let w = (vh.norm() / (v.norm() + 1e-9)).clamp(0.0, 1.0) * 0.7;
+            (side * (1.0 - w) + local * w).normalize()
+        })
+        .collect();
+    let dirs: Vec<Vec3> = smooth3(&dirs, 1.4).iter().map(|d| d.normalize()).collect();
+    let eyes: Vec<Vec3> = (0..frames)
+        .map(|k| {
+            let d = (0.7 * extent[k] + 1.4).clamp(3.8, 8.5);
+            let c = centre[k];
+            inside(gym, c + dirs[k] * d + Vec3::new(0.0, 0.0, 0.4 + 0.08 * d))
+        })
+        .collect();
+    let eyes: Vec<Vec3> = smooth3(&eyes, 2.0).into_iter().map(|e| inside(gym, e)).collect();
+    compose(&eyes, &sets, aspect, 0.27, (30.0, 74.0))
+}
+
+/// The rim camera for a take's replay, one lens a frame of the slowed
+/// window: in front of the board, square to the ball's last approach, a
+/// little under the ring, pushing in; aimed between the ring and the ball.
+fn rim_follow(take: &Take, gym: &Gym, aspect: f64, start: f64, frames: usize) -> Vec<Lens> {
     let hoop = &take.scene.hoop;
     let r = hoop.rim_centre;
     let v = take.at(take.made_at) - take.at(take.made_at - 0.12);
@@ -262,7 +428,14 @@ fn rim_lens(take: &Take, k: f64, aspect: f64) -> Lens {
     for i in 0..72 {
         let a = i as f64 * std::f64::consts::TAU / 72.0;
         let dir = Vec3::new(a.cos(), a.sin(), 0.0);
-        if r.x + 4.3 * dir.x > hoop.board_x - 0.4 {
+        if r.x + 4.8 * dir.x > hoop.board_x - 0.4 {
+            continue;
+        }
+        // the ball's whole slowed window should stay ahead of the eye
+        let near = (0..10)
+            .map(|j| (take.at(start + j as f64 * 0.07) - (r + dir * 4.8)).norm())
+            .fold(f64::MAX, f64::min);
+        if near < 2.0 {
             continue;
         }
         let score = dir.cross(u).z.abs() + 0.6 * -dir.x;
@@ -270,9 +443,60 @@ fn rim_lens(take: &Take, k: f64, aspect: f64) -> Lens {
             best = (score, dir);
         }
     }
-    let dist = 4.3 - 1.0 * k.clamp(0.0, 1.0);
-    let eye = r + best.1 * dist + Vec3::new(0.0, 0.0, -0.35);
-    Lens::new(eye, r + Vec3::new(0.0, 0.0, -0.1), 44.0, aspect)
+    let eyes: Vec<Vec3> = (0..frames)
+        .map(|k| {
+            let s = k as f64 / (frames - 1).max(1) as f64;
+            let s = s * s * (3.0 - 2.0 * s);
+            inside(gym, r + best.1 * (4.8 - 0.9 * s) + Vec3::new(0.0, 0.0, -0.3))
+        })
+        .collect();
+    let sets: Vec<Vec<Vec3>> = (0..frames)
+        .map(|k| {
+            let t = start + k as f64 * SLOW / FPS;
+            vec![take.at(t), take.at(t + 0.08), r + Vec3::new(0.0, 0.0, 0.15), r - Vec3::new(0.0, 0.0, 0.5)]
+        })
+        .collect();
+    compose(&eyes, &sets, aspect, 0.0, (34.0, 70.0))
+}
+
+/// The cold open's camera: a slow move from beside the shooter, close on the
+/// body, round and out to the side-on view of the body and the ring.
+fn open_follow(open: &Open, gym: &Gym, aspect: f64) -> Vec<Lens> {
+    let s = &open.shooter;
+    let rim = open.scene.hoop.rim_centre;
+    let rim_local = {
+        let d = rim - s.origin;
+        let (sn, cs) = (-s.yaw).sin_cos();
+        Vec3::new(cs * d.x - sn * d.y, sn * d.x + cs * d.y, d.z)
+    };
+    let h = s.motion.d.h;
+    let e0 = Vec3::new(-0.6, -3.0, 1.6);
+    let e1 = Vec3::new(0.5 * rim_local.x, -(0.55 * rim_local.x + 3.2), 2.4);
+    let n = open.frames();
+    let t0 = open.t0();
+    let eyes: Vec<Vec3> = (0..n)
+        .map(|k| {
+            let a = (k as f64 / (n - 1) as f64).clamp(0.0, 1.0);
+            let a = a * a * (3.0 - 2.0 * a);
+            inside(gym, s.to_world(e0 + (e1 - e0) * a))
+        })
+        .collect();
+    let sets: Vec<Vec<Vec3>> = (0..n)
+        .map(|k| {
+            let t = t0 + k as f64 / FPS;
+            let body = [s.to_world(Vec3::new(0.0, 0.0, 0.05)), s.to_world(Vec3::new(0.0, 0.0, h + 0.1))];
+            let mut v = body.to_vec();
+            let ball = if t < 0.0 { s.at(t).1 } else { Some(at(&open.path, t)) };
+            v.extend(ball);
+            if t > -0.2 {
+                v.push(rim - Vec3::new(0.0, 0.0, 0.45));
+                // the top of the board, so the ring is not at the frame's edge
+                v.push(rim + Vec3::new(0.38, 0.0, 0.95));
+            }
+            v
+        })
+        .collect();
+    compose(&eyes, &sets, aspect, 0.12, (34.0, 64.0))
 }
 
 // ---- the overlay ------------------------------------------------------------
@@ -304,7 +528,7 @@ const INK: u32 = 0xf4f1ea;
 const MUTED: u32 = 0x9aa3b5;
 
 /// The path so far, and a ring and a name at every touch it has made.
-fn trail(c: &mut Canvas, take: &Take, lens: &Lens, t: f64, u: f64) {
+fn trail(c: &mut Canvas, path: &[(f64, Vec3)], touches: &[Touch], lens: &Lens, t: f64, u: f64) {
     let (w, h) = (c.w as f64, c.h as f64);
     // in 0.1 s pieces, so the older path can be fainter than the newer
     let mut piece: Vec<(f64, f64)> = Vec::new();
@@ -317,9 +541,9 @@ fn trail(c: &mut Canvas, take: &Take, lens: &Lens, t: f64, u: f64) {
         }
         piece.clear();
     };
-    for (s, p) in take.path.iter().step_by(4).take_while(|(s, _)| *s <= t) {
+    for (s, p) in path.iter().step_by(4).take_while(|(s, _)| *s <= t) {
         match lens.project(*p, w, h) {
-            Some(q) => {
+            Some(q) if q.0 > -2.0 * w && q.0 < 3.0 * w && q.1 > -2.0 * h && q.1 < 3.0 * h => {
                 piece.push(q);
                 if s - piece_t > 0.1 {
                     flush(c, &mut piece, piece_t);
@@ -327,15 +551,18 @@ fn trail(c: &mut Canvas, take: &Take, lens: &Lens, t: f64, u: f64) {
                     piece_t = *s;
                 }
             }
-            None => {
+            _ => {
                 flush(c, &mut piece, piece_t);
                 piece_t = *s;
             }
         }
     }
     flush(c, &mut piece, piece_t);
-    for touch in take.flight.before().filter(|x| x.t <= t) {
+    for touch in touches.iter().filter(|x| x.t <= t) {
         let Some((x, y)) = lens.project(touch.at, w, h) else { continue };
+        if x < 0.0 || x > w || y < 0.0 || y > h {
+            continue;
+        }
         let a = ((t - touch.t) / 0.15).clamp(0.0, 1.0) as f32;
         let col = touch.surface.colour();
         c.ring(x, y, 9.0 * u, 2.0 * u, col, 0.9 * a);
@@ -347,27 +574,18 @@ fn trail(c: &mut Canvas, take: &Take, lens: &Lens, t: f64, u: f64) {
     }
 }
 
-/// The lower third: what the shot did, and from where.
+/// The lower third: which shot, what it did, and from where.
 fn lower_third(c: &mut Canvas, take: &Take, n: usize, of: usize, u: f64, a: f32) {
     let (w, h) = (c.w as f64, c.h as f64);
     let k1 = fit(&take.title(), w - 64.0 * u, (3.0 * u).round().max(1.0) as usize);
     let k2 = (2.0 * u).round().max(1.0) as usize;
     let y0 = h - 30.0 * u - 7.0 * (k1 + k2) as f64 - 10.0 * u;
-    c.rect(0.0, y0 - 14.0 * u, w, h, [0.0; 3], 0.45 * a);
+    let tag = format!("TRICK SHOT {n} OF {of}");
+    let ytag = y0 - 7.0 * k2 as f64 - 9.0 * u;
+    c.rect(0.0, ytag - 12.0 * u, w, h, [0.0; 3], 0.45 * a);
+    c.text(32.0 * u, ytag, &tag, k2, hex(TRAIL), a);
     c.text(32.0 * u, y0, &take.title(), k1, hex(INK), a);
-    let facts = format!("{}   {n} OF {of}", take.facts());
-    c.text(32.0 * u, y0 + 7.0 * k1 as f64 + 10.0 * u, &facts, k2, hex(MUTED), a);
-}
-
-/// The card over a shot's first frame.
-fn card(c: &mut Canvas, take: &Take, n: usize, u: f64, a: f32) {
-    let h = c.h as f64;
-    dim(c, 1.0 - 0.6 * a);
-    let big = fit(&take.title(), c.w as f64 * 0.88, (5.0 * u).round().max(1.0) as usize);
-    let small = (2.0 * u).round().max(1.0) as usize;
-    centred(c, 0.5 * h - 34.0 * u - 7.0 * small as f64, &format!("TRICK SHOT {n}"), small, hex(TRAIL), a);
-    centred(c, 0.5 * h - 3.5 * big as f64, &take.title(), big, hex(INK), a);
-    centred(c, 0.5 * h + 3.5 * big as f64 + 20.0 * u, &take.facts(), small, hex(MUTED), a);
+    c.text(32.0 * u, y0 + 7.0 * k1 as f64 + 10.0 * u, &take.facts(), k2, hex(MUTED), a);
 }
 
 fn replay_tag(c: &mut Canvas, u: f64) {
@@ -383,11 +601,21 @@ struct Reel {
     dir: PathBuf,
     n: usize,
     resume: bool,
+    /// The cue sheet, as the frames are laid down.
+    sheet: CueSheet,
 }
 
 impl Reel {
     fn path(&self) -> PathBuf {
         self.dir.join(format!("frame_{:05}.png", self.n))
+    }
+
+    fn now(&self) -> f64 {
+        self.n as f64 / FPS
+    }
+
+    fn cut(&mut self, kind: &'static str, label: impl Into<String>) {
+        self.sheet.cuts.push(Cut { t_s: self.now(), kind, label: label.into() });
     }
 
     /// Whether the next frame still has to be made.
@@ -421,14 +649,13 @@ struct Tracer {
 }
 
 impl Tracer {
-    fn trace(&mut self, court: &Court, lens: &Lens) -> anyhow::Result<image::RgbaImage> {
+    fn trace(&mut self, frame: &render::Snapshot, lens: &Lens) -> anyhow::Result<image::RgbaImage> {
         let t0 = Instant::now();
-        let frame = super::snapshot(court);
         let cam = lens.camera(self.exposure);
         self.id += 1;
         self.gpu.reset_sequence()?;
         for _ in 0..self.passes {
-            self.gpu.accumulate(&self.stage, &frame, self.id, &cam, self.size, 1)?;
+            self.gpu.accumulate(&self.stage, frame, self.id, &cam, self.size, 1)?;
         }
         let rgba = self.gpu.read_target()?;
         self.traced += 1;
@@ -444,7 +671,8 @@ fn ramp(k: usize, n: usize) -> f32 {
     a.min(b)
 }
 
-fn opening(reel: &mut Reel, size: (u32, u32), u: f64, numbers: Option<(f64, f64, f64)>) -> anyhow::Result<()> {
+/// The numbers, on black: the lines come in on the beat and the card cuts out.
+fn title(reel: &mut Reel, size: (u32, u32), u: f64, numbers: Option<(f64, f64, f64)>) -> anyhow::Result<()> {
     let lines: Vec<String> = match numbers {
         Some((shots, makes, ways)) => vec![
             format!("{} SHOTS.", group(shots as usize)),
@@ -453,7 +681,8 @@ fn opening(reel: &mut Reel, size: (u32, u32), u: f64, numbers: Option<(f64, f64,
         ],
         None => vec!["EVERY WAY".into(), "INTO THE HOOP".into()],
     };
-    let n = (4.5 * FPS) as usize;
+    reel.cut("title", lines.join(" "));
+    let n = (TITLE * FPS) as usize;
     let big = (5.0 * u).round().max(1.0) as usize;
     let gap = 7.0 * big as f64 + 18.0 * u;
     for k in 0..n {
@@ -461,52 +690,71 @@ fn opening(reel: &mut Reel, size: (u32, u32), u: f64, numbers: Option<(f64, f64,
         let mut c = Canvas::new(size.0 as usize, size.1 as usize, hex(0x07080b));
         let top = 0.5 * size.1 as f64 - 0.5 * gap * lines.len() as f64;
         for (i, s) in lines.iter().enumerate() {
-            let a = ((t - 0.3 - 1.0 * i as f64) / 0.35).clamp(0.0, 1.0) as f32;
+            let a = ((t - 0.05 - 0.4 * i as f64) / 0.12).clamp(0.0, 1.0) as f32;
             let col = if i + 1 == lines.len() { hex(TRAIL) } else { hex(INK) };
             centred(&mut c, top + gap * i as f64, s, big, col, a);
         }
         let small = (2.0 * u).round().max(1.0) as usize;
-        let a = ((t - 3.0) / 0.4).clamp(0.0, 1.0) as f32;
+        let a = ((t - 1.25) / 0.25).clamp(0.0, 1.0) as f32;
         centred(&mut c, size.1 as f64 - 60.0 * u, "A MAP-ELITES SEARCH OVER EVERY RELEASE IN THE GYM", small, hex(MUTED), a);
-        dim(&mut c, ramp(k, n));
+        // cut in hard, out over the last few frames
+        dim(&mut c, ((n - k) as f32 / 4.0).min(1.0));
         reel.push(&c.image())?;
     }
     Ok(())
 }
 
-fn ending(reel: &mut Reel, size: (u32, u32), atlas: Option<&image::RgbaImage>) -> anyhow::Result<()> {
-    let Some(atlas) = atlas else { return Ok(()) };
+/// The atlas, pushed in slowly from the top so its title never leaves the
+/// frame, then the last word on black.
+fn ending(reel: &mut Reel, size: (u32, u32), u: f64, atlas: Option<&image::RgbaImage>) -> anyhow::Result<()> {
     let (w, h) = (size.0 as f64, size.1 as f64);
-    // once down to about twice the frame, then bilinear from there
-    let s0 = (2.0 * h / atlas.height() as f64).min(2.0 * w / atlas.width() as f64).min(1.0);
-    let src = image::imageops::resize(
-        atlas,
-        (atlas.width() as f64 * s0) as u32,
-        (atlas.height() as f64 * s0) as u32,
-        image::imageops::FilterType::Triangle,
-    );
-    let (sw, sh) = (src.width() as f64, src.height() as f64);
-    let fit = (w / sw).min(h / sh);
-    let n = (6.0 * FPS) as usize;
-    for k in 0..n {
-        let zoom = fit * (1.0 + 0.3 * (k as f64 / n as f64).powf(1.5));
-        let mut c = Canvas::new(size.0 as usize, size.1 as usize, hex(0x07080b));
-        for y in 0..size.1 as usize {
-            for x in 0..size.0 as usize {
-                let sx = (x as f64 + 0.5 - 0.5 * w) / zoom + 0.5 * sw - 0.5;
-                let sy = (y as f64 + 0.5 - 0.5 * h) / zoom + 0.5 * sh - 0.5;
-                if sx < 0.0 || sy < 0.0 || sx >= sw - 1.0 || sy >= sh - 1.0 {
-                    continue;
+    if let Some(atlas) = atlas {
+        reel.cut("atlas", "every way in");
+        // once down to about twice the frame, then bilinear from there
+        let s0 = (2.0 * h / atlas.height() as f64).min(2.0 * w / atlas.width() as f64).min(1.0);
+        let src = image::imageops::resize(
+            atlas,
+            (atlas.width() as f64 * s0) as u32,
+            (atlas.height() as f64 * s0) as u32,
+            image::imageops::FilterType::Triangle,
+        );
+        let (sw, sh) = (src.width() as f64, src.height() as f64);
+        let fit = (w / sw).min(h / sh);
+        // the picture's top edge sits at the frame's, and the zoom is about
+        // the middle of that edge: whatever is at the top stays in
+        let top = 0.5 * (h - sh * fit);
+        let n = (ATLAS * FPS) as usize;
+        for k in 0..n {
+            let s = k as f64 / n as f64;
+            let zoom = fit * (1.0 + 0.12 * s * s * (3.0 - 2.0 * s));
+            let mut c = Canvas::new(size.0 as usize, size.1 as usize, hex(0x07080b));
+            for y in 0..size.1 as usize {
+                for x in 0..size.0 as usize {
+                    let sx = (x as f64 + 0.5 - 0.5 * w) / zoom + 0.5 * sw - 0.5;
+                    let sy = (y as f64 + 0.5 - top) / zoom - 0.5;
+                    if sx < 0.0 || sy < 0.0 || sx >= sw - 1.0 || sy >= sh - 1.0 {
+                        continue;
+                    }
+                    let (x0, y0) = (sx.floor() as u32, sy.floor() as u32);
+                    let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
+                    let p = |dx, dy| {
+                        let q = src.get_pixel(x0 + dx, y0 + dy);
+                        [q[0] as f32 / 255.0, q[1] as f32 / 255.0, q[2] as f32 / 255.0]
+                    };
+                    c.px[y * size.0 as usize + x] = mix(mix(p(0, 0), p(1, 0), fx), mix(p(0, 1), p(1, 1), fx), fy);
                 }
-                let (x0, y0) = (sx.floor() as u32, sy.floor() as u32);
-                let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
-                let p = |dx, dy| {
-                    let q = src.get_pixel(x0 + dx, y0 + dy);
-                    [q[0] as f32 / 255.0, q[1] as f32 / 255.0, q[2] as f32 / 255.0]
-                };
-                c.px[y * size.0 as usize + x] = mix(mix(p(0, 0), p(1, 0), fx), mix(p(0, 1), p(1, 1), fx), fy);
             }
+            dim(&mut c, ramp(k, n));
+            reel.push(&c.image())?;
         }
+    }
+    reel.cut("end", "every shot simulated, every frame path-traced");
+    let n = (END * FPS) as usize;
+    for k in 0..n {
+        let mut c = Canvas::new(size.0 as usize, size.1 as usize, hex(0x07080b));
+        let big = (3.0 * u).round().max(1.0) as usize;
+        centred(&mut c, 0.5 * h - 7.0 * big as f64 - 6.0 * u, "EVERY SHOT SIMULATED.", big, hex(INK), 1.0);
+        centred(&mut c, 0.5 * h + 6.0 * u, "EVERY FRAME PATH-TRACED.", big, hex(MUTED), 1.0);
         dim(&mut c, ramp(k, n));
         reel.push(&c.image())?;
     }
@@ -526,7 +774,7 @@ struct Cue {
 impl Cue {
     /// The part of `heard` between `from` and `from + len · speed` of rollout
     /// time, put on the cut's clock at `speed`.
-    fn of(heard: &Heard, at: f64, from: f64, len: f64, speed: f64, eyes: Vec<(f64, Vec3, Vec3)>) -> Self {
+    fn of(heard: &Heard, at: f64, from: f64, len: f64, speed: f64, lenses: &[Lens]) -> Self {
         let span = |t: f64| t >= from && t <= from + len * speed;
         let heard = Heard {
             impacts: heard
@@ -538,6 +786,7 @@ impl Cue {
             net: heard.net.iter().filter(|(t, _)| span(*t)).map(|&(t, w)| ((t - from) / speed, w)).collect(),
             net_at: heard.net_at,
         };
+        let eyes = lenses.iter().enumerate().map(|(k, l)| (k as f64 / FPS, l.eye, l.target)).collect();
         Self { at, len, heard, eyes }
     }
 
@@ -570,95 +819,139 @@ fn soundtrack(cues: &[Cue], scene: &CourtScene, len: f64) -> anyhow::Result<Vec<
     Ok(mix.iter().map(|v| (v * 0.891 / peak) as f32).collect())
 }
 
-/// One shot: its card, the wide, the replay; and the two cuts' sound.
-fn shoot(
+/// Trace `lenses[k]` at rollout time `t(k)` for every frame the reel wants,
+/// with an overlay; `snap` steps its court to a time and hands back the frame.
+fn shoot_frames(
     reel: &mut Reel,
     tracer: &mut Tracer,
-    take: &Take,
-    gym: &Gym,
-    n: usize,
-    of: usize,
+    lenses: &[Lens],
     stride: usize,
-) -> anyhow::Result<Vec<Cue>> {
+    t: impl Fn(usize) -> f64,
+    mut snap: impl FnMut(f64) -> render::Snapshot,
+    mut overlay: impl FnMut(&mut Canvas, usize, f64, &Lens),
+) -> anyhow::Result<()> {
+    for (k, lens) in lenses.iter().enumerate() {
+        let frame = snap(t(k));
+        if k % stride != 0 || !reel.wanted() {
+            reel.skip();
+            continue;
+        }
+        let mut c = canvas(&tracer.trace(&frame, lens)?);
+        overlay(&mut c, k, t(k), lens);
+        reel.push(&c.image())?;
+    }
+    Ok(())
+}
+
+/// The cold open: the guard's free throw, and its sound.
+fn cold_open(reel: &mut Reel, tracer: &mut Tracer, open: &Open, gym: &Gym, stride: usize) -> anyhow::Result<Cue> {
+    let size = tracer.size;
+    let (aspect, u) = (size.0 as f64 / size.1 as f64, size.1 as f64 / 540.0);
+    let lenses = open_follow(open, gym, aspect);
+    let t0 = open.t0();
+    reel.cut("cold_open", format!("{} free throw: {}", open.shooter.profile.key, open.flight.label()));
+    let start = reel.now();
+    let release = start - t0;
+    reel.sheet.makes.push(release + open.made_at);
+    let cue = Cue::of(&open.heard, release, 0.0, open.made_at + OPEN_TAIL, 1.0, &lenses[(-t0 * FPS).round() as usize..]);
+    let mut court = Court::from_scene(&open.scene)?;
+    let touches: Vec<Touch> = open.flight.before().cloned().collect();
+    let caption = "FREE THROW   A GUARD, FROM PUBLISHED SHOT NUMBERS";
+    let n = lenses.len();
+    shoot_frames(
+        reel,
+        tracer,
+        &lenses,
+        stride,
+        |k| t0 + k as f64 / FPS,
+        |t| shooter::frame(&mut court, &open.shooter, t),
+        |c, k, t, lens| {
+            if t > 0.0 {
+                trail(c, &open.path, &touches, lens, t, u);
+            }
+            let k2 = (2.0 * u).round().max(1.0) as usize;
+            let a = (((k as f64 / FPS) - 0.3) / 0.3).clamp(0.0, 1.0) as f32 * ((n - k) as f32 / 8.0).min(1.0);
+            c.text(32.0 * u + 1.0, c.h as f64 - 44.0 * u + 1.0, caption, k2, [0.0; 3], 0.6 * a);
+            c.text(32.0 * u, c.h as f64 - 44.0 * u, caption, k2, hex(MUTED), a);
+            // up from black over the first few frames
+            dim(c, ((k + 1) as f32 / FADE as f32).min(1.0));
+        },
+    )?;
+    println!("reel   cold open: {n} frames from {:.2} s before the release", -t0);
+    Ok(cue)
+}
+
+/// One trick shot: the follow, the replay; and the two cuts' sound.
+fn shoot(reel: &mut Reel, tracer: &mut Tracer, take: &Take, gym: &Gym, n: usize, of: usize, stride: usize) -> anyhow::Result<Vec<Cue>> {
     let size = tracer.size;
     let (w, h) = (size.0 as f64, size.1 as f64);
     let (aspect, u) = (w / h, h / 540.0);
-    let wide = wide_lens(take, gym, aspect);
-    println!(
-        "reel   shot {n}: wide from ({:+.1}, {:+.1}, {:.1}) m, {:.0}° field; made at {:.2} s",
-        wide.eye.x,
-        wide.eye.y,
-        wide.eye.z,
-        2.0 * wide.tan.atan().to_degrees(),
-        take.made_at
-    );
     let t0 = Instant::now();
     let traced0 = tracer.traced;
     let gpu0 = tracer.seconds;
+    let touches: Vec<Touch> = take.flight.before().cloned().collect();
 
-    // the card, over the release
-    let mut court = Court::from_scene(&take.scene)?;
-    let first = tracer.trace(&court, &wide)?;
-    let hold = (CARD * FPS) as usize;
-    for k in 0..hold {
-        if k % stride != 0 {
-            reel.skip();
-            continue;
-        }
-        let mut c = canvas(&first);
-        let a = (((hold - k) as f32) / FADE as f32).min(1.0);
-        card(&mut c, take, n, u, a);
-        dim(&mut c, ((k + 1) as f32 / FADE as f32).min(1.0));
-        reel.push(&c.image())?;
-    }
-
-    // the wide, in real time
+    // the follow, in real time
     let frames = ((take.made_at + TAIL) * FPS).ceil() as usize;
-    let mut cues = vec![Cue::of(&take.heard, reel.n as f64 / FPS, 0.0, frames as f64 / FPS, 1.0, vec![(0.0, wide.eye, wide.target)])];
-    for k in 0..frames {
-        let t = k as f64 / FPS;
-        while court.time() < t - 1e-9 {
-            court.step();
-        }
-        if k % stride != 0 || !reel.wanted() {
-            reel.skip();
-            continue;
-        }
-        let img = if k == 0 { first.clone() } else { tracer.trace(&court, &wide)? };
-        let mut c = canvas(&img);
-        trail(&mut c, take, &wide, t, u);
-        lower_third(&mut c, take, n, of, u, (k as f32 / FADE as f32).min(1.0));
-        reel.push(&c.image())?;
-    }
+    let lenses = follow(take, gym, aspect, frames);
+    let (dmin, dmax) = lenses.iter().enumerate().fold((f64::MAX, 0.0f64), |(a, b), (k, l)| {
+        let d = (take.at(k as f64 / FPS) - l.eye).norm();
+        (a.min(d), b.max(d))
+    });
+    println!(
+        "reel   shot {n}: follow {frames} frames, the ball {dmin:.1}–{dmax:.1} m from the eye, {:.0}–{:.0}° field; made at {:.2} s",
+        lenses.iter().map(Lens::vfov).fold(f64::MAX, f64::min),
+        lenses.iter().map(Lens::vfov).fold(0.0, f64::max),
+        take.made_at
+    );
+    reel.cut("shot", format!("{n}: {}", take.flight.label()));
+    reel.sheet.makes.push(reel.now() + take.made_at);
+    let mut cues = vec![Cue::of(&take.heard, reel.now(), 0.0, frames as f64 / FPS, 1.0, &lenses)];
+    let mut court = Court::from_scene(&take.scene)?;
+    shoot_frames(
+        reel,
+        tracer,
+        &lenses,
+        stride,
+        |k| k as f64 / FPS,
+        |t| {
+            while court.time() < t - 1e-9 {
+                court.step();
+            }
+            super::snapshot(&court)
+        },
+        |c, k, t, lens| {
+            trail(c, &take.path, &touches, lens, t, u);
+            lower_third(c, take, n, of, u, ((k + 1) as f32 / 5.0).min(1.0));
+        },
+    )?;
 
     // the replay: the rim, slowed
-    let mut court = Court::from_scene(&take.scene)?;
     let start = take.made_at - REPLAY.0;
     let frames = ((REPLAY.0 + REPLAY.1) / SLOW * FPS).round() as usize;
-    let eyes = (0..frames)
-        .map(|k| {
-            let l = rim_lens(take, k as f64 / (frames - 1) as f64, aspect);
-            (k as f64 / FPS, l.eye, l.target)
-        })
-        .collect();
-    cues.push(Cue::of(&take.heard, reel.n as f64 / FPS, start, frames as f64 / FPS, SLOW, eyes));
-    for k in 0..frames {
-        let t = start + k as f64 * SLOW / FPS;
-        while court.time() < t - 1e-9 {
-            court.step();
-        }
-        if k % stride != 0 || !reel.wanted() {
-            reel.skip();
-            continue;
-        }
-        let lens = rim_lens(take, k as f64 / (frames - 1) as f64, aspect);
-        let mut c = canvas(&tracer.trace(&court, &lens)?);
-        trail(&mut c, take, &lens, t, u);
-        replay_tag(&mut c, u);
-        let out = ((frames - k) as f32 / FADE as f32).min(1.0);
-        dim(&mut c, out);
-        reel.push(&c.image())?;
-    }
+    let lenses = rim_follow(take, gym, aspect, start, frames);
+    reel.cut("replay", format!("{n}: the rim at {SLOW}x"));
+    reel.sheet.makes.push(reel.now() + REPLAY.0 / SLOW);
+    cues.push(Cue::of(&take.heard, reel.now(), start, frames as f64 / FPS, SLOW, &lenses));
+    let mut court = Court::from_scene(&take.scene)?;
+    shoot_frames(
+        reel,
+        tracer,
+        &lenses,
+        stride,
+        |k| start + k as f64 * SLOW / FPS,
+        |t| {
+            while court.time() < t - 1e-9 {
+                court.step();
+            }
+            super::snapshot(&court)
+        },
+        |c, k, t, lens| {
+            trail(c, &take.path, &touches, lens, t, u);
+            replay_tag(c, u);
+            dim(c, ((frames - k) as f32 / 4.0).min(1.0));
+        },
+    )?;
     let traced = tracer.traced - traced0;
     println!(
         "reel   shot {n} (cell {}): {traced} frames traced in {:.0} s, {:.2} s a frame ({:.2} s of it on the gpu)",
@@ -704,6 +997,7 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
     let only: Option<usize> = args.value("only").and_then(|v| v.parse().ok());
     let u = size.1 as f64 / 540.0;
 
+    let open = Open::new("guard")?;
     let takes = PICKS.iter().map(|&(cell, knobs)| Take::new(cell, knobs)).collect::<anyhow::Result<Vec<_>>>()?;
     let gym = Gym::new(&takes[0].scene)?;
 
@@ -735,13 +1029,16 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
         let _ = std::fs::remove_dir_all(&dir);
     }
     std::fs::create_dir_all(&dir)?;
-    let mut reel = Reel { dir: dir.clone(), n: 0, resume };
+    let mut reel = Reel { dir: dir.clone(), n: 0, resume, sheet: CueSheet { fps: FPS, ..CueSheet::default() } };
     println!("reel   {}×{} over {passes} gpu passes a frame, {} shots, stride {stride}", size.0, size.1, takes.len());
     let t0 = Instant::now();
-    if only.is_none() {
-        opening(&mut reel, size, u, numbers)?;
-    }
     let mut cues = Vec::new();
+    if only.is_none_or(|k| k == 0) {
+        cues.push(cold_open(&mut reel, &mut tracer, &open, &gym, stride)?);
+    }
+    if only.is_none() {
+        title(&mut reel, size, u, numbers)?;
+    }
     for (i, take) in takes.iter().enumerate() {
         if only.is_some_and(|k| k != i + 1) {
             continue;
@@ -749,22 +1046,41 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
         cues.extend(shoot(&mut reel, &mut tracer, take, &gym, i + 1, takes.len(), stride)?);
     }
     if only.is_none() {
-        ending(&mut reel, size, atlas.as_ref())?;
+        ending(&mut reel, size, u, atlas.as_ref())?;
     }
+    let len = reel.now();
     println!(
-        "reel   {} frames ({:.1} s at {FPS} fps), {} traced at {:.2} s each; {:.0} s in all",
+        "reel   {} frames ({len:.1} s at {FPS} fps), {} traced at {:.2} s each; {:.0} s in all",
         reel.n,
-        reel.n as f64 / FPS,
         tracer.traced,
         tracer.seconds / tracer.traced.max(1) as f64,
         t0.elapsed().as_secs_f64()
     );
+
+    // the cue sheet: every impact on the reel's clock, as each cut heard it
+    let mut sheet = std::mem::take(&mut reel.sheet);
+    sheet.duration_s = len;
+    sheet.impacts = cues
+        .iter()
+        .flat_map(|c| c.heard.impacts.iter().filter(|i| i.t <= c.len).map(|i| (c.at + i.t, i.voice.name().to_string())))
+        .collect();
+    sheet.impacts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    sheet.makes.sort_by(f64::total_cmp);
+    sheet.write(&args.out().join("cues.json"))?;
+    println!(
+        "reel   cues.json: {} cuts, {} makes, {} impacts",
+        sheet.cuts.len(),
+        sheet.makes.len(),
+        sheet.impacts.len()
+    );
+
     let t1 = Instant::now();
-    let len = reel.n as f64 / FPS;
     let wav = args.out().join("reel.wav");
-    kosm::room::write_wav_stereo(&wav, &soundtrack(&cues, &takes[0].scene, len)?, kosm::audio::SR)?;
+    let sfx = soundtrack(&cues, &takes[0].scene, len)?;
+    kosm::room::write_wav_stereo(&wav, &sfx, kosm::audio::SR)?;
     println!("reel   {} cuts heard in {:.0} s → {}", cues.len(), t1.elapsed().as_secs_f64(), wav.display());
-    if stride == 1 && only.is_none() {
+    let whole = stride == 1 && only.is_none();
+    if whole {
         encode(args.out(), &dir);
         sound::mux(&args.out().join("reel.mp4"), &wav, &args.out().join("reel_sound.mp4"))?;
         println!("reel   → {}", args.out().join("reel_sound.mp4").display());
@@ -776,6 +1092,19 @@ pub fn run(args: &kosm_cli::Args) -> anyhow::Result<()> {
             .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20"])
             .arg(args.out().join("reel_draft.mp4"))
             .status();
+    }
+    if let Some(music) = args.value("music") {
+        let bed = mixdown::read_wav_stereo(Path::new(music), kosm::audio::SR)?;
+        let mixed = mixdown::duck(&sfx, &bed, kosm::audio::SR, &sheet.makes, 8.0, -14.0);
+        let final_wav = args.out().join("reel_final.wav");
+        kosm::room::write_wav_stereo(&final_wav, &mixed, kosm::audio::SR)?;
+        println!("reel   {music} under the sound, ducked 8 dB → {}", final_wav.display());
+        let video = args.out().join(if whole { "reel.mp4" } else { "reel_draft.mp4" });
+        if video.exists() {
+            let out = args.out().join("reel_final.mp4");
+            sound::mux(&video, &final_wav, &out)?;
+            println!("reel   → {}", out.display());
+        }
     }
     Ok(())
 }
