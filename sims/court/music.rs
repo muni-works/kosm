@@ -1182,6 +1182,17 @@ impl Score {
         let rev: Vec<f64> = {
             let mut r = ring_held(&kit.rim, kit.hz(48) / kit.rim[0].hz, 0.5, 0.0, None, span.min(1.5));
             r.reverse();
+            // cut 30 ms short of the one, as a reversed cymbal is: the rim's
+            // bank rings long enough that a swell played up to the downbeat
+            // is louder than the hit it leads into, and the hit is heard late
+            let (cut, fade) = ((0.030 * SR) as usize, (0.010 * SR) as usize);
+            let end = r.len().saturating_sub(cut);
+            r.truncate(end);
+            let n = r.len();
+            for (k, v) in r.iter_mut().enumerate().skip(n.saturating_sub(fade)) {
+                *v *= (n - k) as f64 / fade as f64;
+            }
+            r.resize(n + cut, 0.0);
             r
         };
         let lead = rev.len() as f64 / SR;
