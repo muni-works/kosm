@@ -12,6 +12,7 @@ mod buffers;
 mod context;
 pub mod geometry;
 mod history;
+pub mod meshes;
 pub mod neural;
 mod pipeline;
 mod resident;
@@ -44,6 +45,7 @@ pub use history::{
     MAX_DENOISE_ITERS, atrous_iters_for, firefly_k_for, fresh_extra_iters_for, fresh_lum_relax_for,
     variance_gamma_for,
 };
+pub use meshes::{FACE_IDX_MESH_BASE, MESH_TEX_WIDTH, MeshLayer};
 pub use neural::{NeuralDenoiser, NeuralPipeline};
 pub use pipeline::RayTracePipeline;
 #[cfg(not(target_arch = "wasm32"))]

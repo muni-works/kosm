@@ -61,16 +61,26 @@ pub struct Pose<'a>(pub &'a [Transform]);
 pub enum Skinning { Linear, DualQuaternion }  // DQ is the default
 
 impl SkinnedMesh {
-    /// Deform into `out` (positions and normals); `out`'s BVH is refit, never
+    /// The posed mesh at the bind pose, its tree built once.
+    pub fn bind(&self) -> Bvh<Deformed>;
+    /// Deform into `out` (positions and normals); its tree is refit, never
     /// rebuilt, because the triangle count does not change.
-    pub fn pose_into(&self, pose: Pose, how: Skinning, out: &mut Deformed);
+    pub fn pose_into(&self, pose: Pose, how: Skinning, out: &mut Bvh<Deformed>);
 }
 
 /// A posed mesh: implements `Geometry`, so the CPU tier traces it through
 /// `Bvh`/`Tlas` exactly like a vcad solid or a splat cloud. Keeps the previous
 /// frame's positions for motion vectors.
-pub struct Deformed { /* positions, prev_positions, normals, bvh */ }
+pub struct Deformed { /* positions, prev_positions, normals, material */ }
 ```
+
+*Changed while building phase 1:* `pose_into` takes the `Bvh<Deformed>`,
+not a `Deformed` that holds its own tree. A `Bvh` owns its geometry (a tree
+over primitives someone else may move is a wrong tree), so a `Deformed`
+carrying a `Bvh` would be a tree over a tree, and a scene's `Object` wants
+an `Arc<Bvh<G>>` anyway. `Deformed` is the geometry; the tree that owns it
+is what a caller keeps across frames (`Arc::make_mut` on the scene's copy
+refits in place when nothing else holds it).
 
 Dual quaternions are the default because a shot stresses exactly what linear
 blend skinning gets wrong: the forearm twisting under a wrist flick
@@ -124,6 +134,29 @@ lands, the CPU skins and refits and uploads: a 20k-triangle body is well
 under a millisecond on the CPU and a few hundred KB of `write_texture`, which
 is fine for offline frames and for the window.
 
+*As built (phase 2).* Bindings 18..=21, `MESH_TEX_WIDTH` = 2048 texels a
+row; `mesh_tris` carries a header (triangle and mesh counts, one root per
+mesh) and triangles in BVH leaf order, so a leaf's range indexes them
+directly and no fifth "primitive index" array is needed; node indices are
+stored as float *values*, never bitcast, since a small integer's bits are a
+denormal a device may flush. Mesh triangles are face indices
+`0xF000_0000 + t`; a client must stay below that. Two changes from the
+sketch above:
+
+- **The integrator calls `trace_world` / `world_*`**, defined in
+  `meshes.wgsl` between the client and the integrator, rather than the
+  client's own names. The client module is composed unchanged; nothing is
+  renamed inside it.
+- **Meshes are uploaded on the resident scene, not the `SceneRef`**:
+  `ResidentScene::set_meshes(ctx, &MeshLayer)`, rewritten in place each
+  frame. vcad builds `SceneRef` by struct literal (`impl From<&GpuScene>`),
+  so a new field there breaks the court's client; the one-shot render paths
+  bind an empty layer. `render_offline_resident` is the offline loop over a
+  resident scene, so an offline still can carry meshes.
+
+The edge pass gets one feature id per mesh (not per triangle, or a body
+would be drawn as a wireframe), and the guides one hit id per mesh.
+
 The raster live tier (`2026-09-10-bake-and-raster-design.md`) draws the same
 `Deformed` positions as a vertex buffer; skinning once, two consumers.
 
@@ -141,6 +174,29 @@ per-pixel override: a hit in the mesh range writes its previous world
 position into the guide planes, and the reprojection uses it instead of the
 instance table. It is the same data an instance supplies, per pixel instead
 of per instance, and the rigid path is untouched.
+
+*As built (phase 3).* Three things the sketch did not have:
+
+- **A displacement, not a position.** Plane 5's spare `.yzw` carries
+  previous minus current. The reprojection rebuilds a pixel's point from the
+  *centre* ray at the guide depth while the hit came down the jittered ray,
+  so an absolute previous position would smuggle the jitter into the lookup.
+- **One hit id per mesh** (`0xF00001 + m` in the guide plane), not per
+  triangle, so a point that crosses a triangle edge between frames still
+  matches itself; the id says "the motion is beside me".
+- **The turn caps the history.** Following the point exactly is not enough
+  on a surface that turns: its lighting turns with it, and a flexing
+  forearm's terminator swept along it as a smear under a carried history.
+  The integrator writes how far the hit's triangle turned (radians, the
+  budget plane's spare `.y`), and a mesh pixel keeps at most
+  `MESH_TURN_BUDGET / turn` samples (0.05 rad). A rigid instance escaped this
+  only by accident — the sphere chain restarts at every primitive boundary.
+
+Measured (`tests/gpu_skin_history.rs`, forearm flexing ~3° a frame, 128×96,
+frames 4–24 against each pose converged at 256 spp, 8-bit codes over the
+forearm's own pixels): the rigid sphere chain with `InstanceMotion` 5.9 error
+/ 6.2 flicker; the mesh with no motion vectors 10.5 / 7.3; the mesh with
+them, uncapped, 7.6 / 7.1; with the turn cap, 5.1 / 5.6.
 
 ## The body
 

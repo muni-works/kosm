@@ -2166,6 +2166,10 @@ pub struct Guides {
     /// How far the specular bounce off the primary hit travelled, one float
     /// per pixel; zero when the path left through a diffuse lobe or escaped.
     pub spec_dist: Vec<f32>,
+    /// How far a posed mesh's hit point moved since the last frame, previous
+    /// minus current, 3 floats per pixel; zero off the mesh layer. What the
+    /// reprojection carries a mesh pixel by in place of an instance.
+    pub mesh_motion: Vec<f32>,
 }
 
 impl RayTracePipeline {
@@ -2219,6 +2223,7 @@ impl RayTracePipeline {
             spec_albedo: vec![0.0; n * 3],
             roughness: vec![0.0; n],
             spec_dist: vec![0.0; n],
+            mesh_motion: vec![0.0; n * 3],
         };
         for i in 0..n {
             let a = &raw[i * 4..i * 4 + 4];
@@ -2232,6 +2237,7 @@ impl RayTracePipeline {
             out.spec_albedo[i * 3..i * 3 + 3].copy_from_slice(&c[..3]);
             out.roughness[i] = c[3];
             out.spec_dist[i] = d[0];
+            out.mesh_motion[i * 3..i * 3 + 3].copy_from_slice(&d[1..4]);
         }
         Ok(out)
     }
