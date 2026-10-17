@@ -20,14 +20,15 @@ hi=lambda p:[dec(x)[0] for x in p]; lo=lambda p:[dec(x)[1] for x in p]
 def H(w1,msg):
     h=hashlib.sha256(bytes(w1)+msg).digest(); i=h[0]%n; sg=1 if h[1]&1 else -1
     c=[0]*n; c[i]=sg; return c
-a=[23,61,7,88]; s1=[1,-1,0,1]; s2=[0,1,-1,0]
-t=add(mul(a,s1),s2); print("t",t)
-msg=b"hi"
-ys=[[3,-5,7,1],[2,4,-1,-6],[-3,1,5,2],[1,-2,0,4]]
-for att,y in enumerate(ys,1):
-    w=mul(a,y); w1=hi(w); c=H(w1,msg); z=add(y,mul(c,s1)); zc=[cm(x) for x in z]
-    r0=[cm(x) for x in lo(sub(w,mul(c,s2)))]
-    ok=max(map(abs,zc))<G1-BETA and max(map(abs,r0))<G2-BETA
-    print(f"try{att} y={y} w={w} w1={w1} c={c} z={zc} low={r0} {'ACCEPT' if ok else 'ABORT'}")
-    if ok: break
-wv=sub(mul(a,z),mul(c,t)); print("verify: a*z-c*t",wv,"hi",hi(wv),"==w1",hi(wv)==w1,"H match",H(hi(wv),msg)==c)
+if __name__=="__main__":
+    a=[23,61,7,88]; s1=[1,-1,0,1]; s2=[0,1,-1,0]
+    t=add(mul(a,s1),s2); print("t",t)
+    msg=b"hi"
+    ys=[[3,-5,7,1],[2,4,-1,-6],[-3,1,5,2],[1,-2,0,4]]
+    for att,y in enumerate(ys,1):
+        w=mul(a,y); w1=hi(w); c=H(w1,msg); z=add(y,mul(c,s1)); zc=[cm(x) for x in z]
+        r0=[cm(x) for x in lo(sub(w,mul(c,s2)))]
+        ok=max(map(abs,zc))<G1-BETA and max(map(abs,r0))<G2-BETA
+        print(f"try{att} y={y} w={w} w1={w1} c={c} z={zc} low={r0} {'ACCEPT' if ok else 'ABORT'}")
+        if ok: break
+    wv=sub(mul(a,z),mul(c,t)); print("verify: a*z-c*t",wv,"hi",hi(wv),"==w1",hi(wv)==w1,"H match",H(hi(wv),msg)==c)

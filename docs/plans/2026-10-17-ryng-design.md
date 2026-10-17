@@ -81,9 +81,33 @@ against ML-KEM-768 (1088 / 1184 B), at a higher security margin (k = 3
 cannot reach 2^182 at this q with a passing failure rate). That is inside the
 "hundreds, not kilobytes" budget — **pass**.
 
-Not yet checked: the full lattice-estimator (dual, hybrid, BKW; needs Sage),
-multi-target / key-reuse effects of the shared seed derivation, and the
-signature's own parameter set (assumed ML-DSA-65's, which already fits q).
+### Full estimator (lattice-estimator, Sage 10.7, `estimate.sage.py`)
+
+| Attack | ML-KEM-768 | ryng KEM |
+|---|---|---|
+| uSVP | 2^204.9 (β 624) | 2^253.7 (β 797) |
+| BDD | 2^201.0 | 2^249.8 |
+| dual | 2^214.3 | 2^265.1 |
+| dual hybrid | **2^196.4** | **2^242.7** |
+| coded BKW | 2^238.3 | did not complete; irrelevant at m = 1024 samples |
+
+Best known attack on ryng: dual hybrid, 2^242.7, which is 46 bits above
+ML-KEM-768 under the same model. The uSVP block size (797) matches the
+hand estimator's (798). **Pass.**
+
+### Signature side
+
+- ML-DSA-44 / 65 / 87 all fit q (γ₂ divides q − 1). Expected attempts
+  4.25 / 5.09 / 3.85, matching FIPS 204. The first draft's bound of "≤ 5"
+  would have rejected ML-DSA-65; now ≤ 5.5.
+- Declassify check (`attempts.py`): over 200,000 toy signings each, four
+  different secrets gave acceptance rates of 0.1806–0.1825, within about
+  two standard errors of one another. The z-check is exactly independent of
+  the key; the low-bits check is independent only approximately, because
+  a·y is near-uniform. That approximation is the lemma the proof must carry.
+
+Still open: multi-target / key-reuse effects of deriving both halves from one
+seed (a proof task, not a computation).
 
 ## Parameter derivation
 
@@ -100,7 +124,7 @@ signature's own parameter set (assumed ML-DSA-65's, which already fits q).
    integers. One q for all levels, so one NTT. It comes out as 8380417.
 4. **k, ℓ, η, γ₁, γ₂, τ, β, ω** — lexicographically smallest tuple meeting the
    target with decryption failure ≤ 2^−κ (κ = 128 + level margin) and
-   expected signing attempts ≤ 5.
+   expected signing attempts ≤ 5.5.
 5. **Domain separators** — SHAKE-256 of the ASCII string `"ryng/" || name`;
    no other byte strings exist.
 6. **NTT twiddles** — powers of the smallest primitive 512-th root of unity mod q.
