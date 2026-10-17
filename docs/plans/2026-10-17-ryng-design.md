@@ -139,11 +139,22 @@ Signature departures from FIPS 204 (each keeps a secret out of control flow):
 - SampleInBall indices by 32×32 multiply-high (≤ 2⁻²⁴ from uniform per draw),
   swaps through an 8-level mux tree.
 
-**Open: attempt count runs high.** FIPS 204 predicts 5.09 attempts for these
-parameters (z check passes w.p. 0.62, r₀ check 0.317). Measured: 8.12 over
-16 signatures, 6.25 over 64 (acceptance 64/400 = 16 % against 19.6 %, about
-−1.9σ). Not conclusive, but two high runs warrant instrumenting each
-rejection condition's rate before trusting the 5.5 bound.
+**Attempt rate: resolved, matches theory.** An early run averaged 6.25
+attempts over 64 signatures against FIPS 204's 5.09. Instrumenting every
+rejection condition (`Sig::diagnose`, `RYNG_DIAG=400`) shows each at its
+theoretical rate:
+
+| Check, 400 attempts | Measured | Exact theory |
+|---|---|---|
+| ‖z‖∞ < γ₁ − β | 0.640 | 0.619 |
+| ‖r₀‖∞ < γ₂ − β | 0.307 | 0.316 |
+| ‖c·t₀‖∞ < γ₂ | 1.000 | ≈ 1 |
+| hints ≤ ω | 0.993 (mean 39.2, max 60) | ≈ 0.99 (mean ≈ 38.7) |
+| all | 0.212 | 0.194 |
+
+The high mean came from one unlucky batch of 16 messages that the
+64-signature run reused; the other 48 averaged 5.6. Lesson for the test
+suite: never let a "confirming" run share samples with the run it confirms.
 
 ## Parameter derivation
 
