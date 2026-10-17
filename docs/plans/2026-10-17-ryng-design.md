@@ -54,13 +54,36 @@ R_q = ℤ_q[x] / (x^n + 1), n = 256, module rank k (KEM) and (k, ℓ) (signature
   so the KEM inherits it and pays in ciphertext size, recovered by
   compression (rounding off low bits).
 - **Shared kernel:** NTT / inverse NTT, Montgomery reduction, SHAKE-128
-  expansion of the public matrix A from a per-key seed ρ, centred-binomial
-  sampling from SHAKE-256, `Power2Round` / `Decompose` / compress — each a
+  expansion of the public matrix A from a per-key seed ρ, centred-binomial and
+  masked-uniform sampling from SHAKE-256, `Power2Round` / `Decompose` / compress — each a
   fixed, branch-free dataflow.
 
-Open question: the single q is likely ML-DSA's 8380417 = 2²³ − 2¹³ + 1 or a
-rigid neighbour. Measure KEM ciphertext growth against ML-KEM before
-committing; the yoke is worth a few hundred bytes, not kilobytes.
+Errors are split by role: secrets s, r are centred-binomial (η = 2); errors
+e, e₁, e₂ are uniform on [−2¹¹, 2¹¹), sampled by masking 12 bits, so no
+rejection loop and no Gaussian. The big modulus needs wide errors for
+security, and the small secrets keep the decryption noise bounded.
+
+### Hand-check results (2026-10-17, `ryng-checks/`)
+
+| Check | Result |
+|---|---|
+| Toy KEM, ℤ₁₇[x]/(x⁴+1) (`toy.py`) | decrypts 1011 → 1011, noise 3 < q/4 ✓ |
+| Toy signature, ℤ₉₇[x]/(x⁴+1) (`sig.py`) | attempt 1 aborts (‖z‖ would leak), attempt 2 verifies ✓ |
+| q = 8380417 | prime; q − 1 = 2¹³·3·11·31; 1753 is a primitive 512th root ✓ |
+| q is rigid | it is the **largest** prime < 2²³ with q ≡ 1 (mod lcm(512, 88)) — 121 such primes in [2²², 2²³); "smallest" in the first draft was wrong |
+| Estimator (`est.py`) | reproduces ML-KEM-512/768/1024 core-SVP: 2^119 / 2^182 / 2^255 (published 118 / 182 / 256) ✓ |
+| Failure calc (`fail.py`) | reproduces ML-KEM: 2^−139.1 / −165.2 / −175.2 (published −139 / −164.8 / −174.8) ✓ |
+| Rigorous bound (`chern.py`) | Chernoff upper bound, 2^−159.6 on ML-KEM-768 (looser than exact, never optimistic) ✓ |
+| Shared-q KEM (`search.py`) | k = 4, du = 10, dv = 5, drop 13 bits of t: **ct 1440 B, pk 1312 B**, failure ≤ 2^−185.6, core-SVP 2^233 |
+
+Cost of the yoke: +352 B ciphertext (+32 %) and +128 B public key (+11 %)
+against ML-KEM-768 (1088 / 1184 B), at a higher security margin (k = 3
+cannot reach 2^182 at this q with a passing failure rate). That is inside the
+"hundreds, not kilobytes" budget — **pass**.
+
+Not yet checked: the full lattice-estimator (dual, hybrid, BKW; needs Sage),
+multi-target / key-reuse effects of the shared seed derivation, and the
+signature's own parameter set (assumed ML-DSA-65's, which already fits q).
 
 ## Parameter derivation
 
@@ -69,10 +92,12 @@ committing; the yoke is worth a few hundred bytes, not kilobytes.
 
 1. **Security target** per level: core-SVP and the
    [lattice estimator](https://github.com/malb/lattice-estimator) at a pinned
-   commit, ≥ 2^128 / 2^192 / 2^256 classical.
+   commit, ≥ ML-KEM's own core-SVP at each category (2^118 / 2^182 / 2^256
+   classical), so the reference standard passes its own bar.
 2. **n** — smallest power of two with a feasible rank ≤ 8.
-3. **q** — smallest prime ≡ 1 (mod 512) that admits the signature's bounds
-   at every level (one q for all levels, so one NTT).
+3. **q** — largest prime below 2²³ (23-bit packing) with q ≡ 1 (mod
+   lcm(2n, 88)), so the NTT is full and γ₂ = (q − 1)/88 and (q − 1)/32 are
+   integers. One q for all levels, so one NTT. It comes out as 8380417.
 4. **k, ℓ, η, γ₁, γ₂, τ, β, ω** — lexicographically smallest tuple meeting the
    target with decryption failure ≤ 2^−κ (κ = 128 + level margin) and
    expected signing attempts ≤ 5.
