@@ -125,6 +125,9 @@ reaching a public output, and lists the proof behind every `declassify`.
 | KEM noise sampling | graph; KAT unchanged from the host version |
 | Signature keygen / attempt / verify | graphs; pk 1952 B, signature 3309 B; forgeries rejected |
 | H(pk), public-matrix sampling, packing | host Rust (public data only) |
+| C lowering | `ModGraph::to_c`: bodies as `noinline` scalar functions, one driver per node; C output equals the interpreter (open, a signing attempt, the NTT) |
+| Machine-code check | `Compiled::lint` on the `-O2` assembly: all 25,684 bodies across the 8 KEM and signature graphs have no conditional branch and no divide (arm64); shown to flag a real compiler's branch and divide |
+| Timing (dudect) | open, fixed key with a valid ciphertext vs random key (implicit rejection): 80,000 runs, medians 270.8 µs apart by 42 ns, \|t\| ≤ 0.95 at crops 0 / 0.1 / 0.3 |
 
 Declassifications, all named: the two MLWE claims (KEM pk, ct), ρ's XOF
 independence (KEM and signature), the signature pk's MLWE claim, the attempt count, and an
