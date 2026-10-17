@@ -120,14 +120,14 @@ reaching a public output, and lists the proof behind every `declassify`.
 |---|---|
 | NTT / inverse | graph; equals schoolbook negacyclic product |
 | KEM keygen / encrypt / decrypt | graphs; toy reproduces the hand example exactly; pk 1312 B, ct 1440 B; worst sampled noise 23 % of q/4 |
-| FO transform | host Rust (G, H, J on m and z; ciphertext compare by mask) — next to move in |
+| FO transform | graphs: keygen, seal, open; G and J are in-graph SHAKE-256; open's compare and key select are masks and declassify nothing; matches an independent host computation |
 | SHAKE-256 / Keccak-f[1600] | graph; byte-identical to the `sha3` crate |
 | KEM noise sampling | graph; KAT unchanged from the host version |
 | Signature keygen / attempt / verify | graphs; pk 1952 B, signature 3309 B; forgeries rejected |
-| Public-matrix sampling, packing | host Rust (public data) |
+| H(pk), public-matrix sampling, packing | host Rust (public data only) |
 
 Declassifications, all named: the two MLWE claims (KEM pk, ct), ρ's XOF
-independence, the signature pk's MLWE claim, the attempt count, and an
+independence (KEM and signature), the signature pk's MLWE claim, the attempt count, and an
 accepted (c̃, z, h) — gated to zero on rejected attempts.
 
 Signature departures from FIPS 204 (each keeps a secret out of control flow):
