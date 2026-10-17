@@ -109,6 +109,42 @@ hand estimator's (798). **Pass.**
 Still open: multi-target / key-reuse effects of deriving both halves from one
 seed (a proof task, not a computation).
 
+## Implementation status (tang `claude/ryng-modq-taint`, `crates/ryng`)
+
+Built on `tang_compile::tensor::modq`: u32 tensors mod q, tang's affine
+views, a `Public`/`Secret` label on every tensor and a `check()` that
+refuses a secret gather index, a secret rejection filter, or a secret
+reaching a public output, and lists the proof behind every `declassify`.
+
+| Piece | Status |
+|---|---|
+| NTT / inverse | graph; equals schoolbook negacyclic product |
+| KEM keygen / encrypt / decrypt | graphs; toy reproduces the hand example exactly; pk 1312 B, ct 1440 B; worst sampled noise 23 % of q/4 |
+| FO transform | host Rust (G, H, J on m and z; ciphertext compare by mask) — next to move in |
+| SHAKE-256 / Keccak-f[1600] | graph; byte-identical to the `sha3` crate |
+| KEM noise sampling | graph; KAT unchanged from the host version |
+| Signature keygen / attempt / verify | graphs; pk 1952 B, signature 3309 B; forgeries rejected |
+| Public-matrix sampling, packing | host Rust (public data) |
+
+Declassifications, all named: the two MLWE claims (KEM pk, ct), ρ's XOF
+independence, the signature pk's MLWE claim, the attempt count, and an
+accepted (c̃, z, h) — gated to zero on rejected attempts.
+
+Signature departures from FIPS 204 (each keeps a secret out of control flow):
+
+- s₁, s₂ uniform on [−4, 3] by 3 masked bits instead of rejection on
+  [−4, 4]. lattice-estimator (`estimate_sig.sage.py`): best attack 2^200.4
+  (BDD) against 2^203.8 for FIPS 204's distribution — 3.4 bits, still far
+  above 2^182.
+- SampleInBall indices by 32×32 multiply-high (≤ 2⁻²⁴ from uniform per draw),
+  swaps through an 8-level mux tree.
+
+**Open: attempt count runs high.** FIPS 204 predicts 5.09 attempts for these
+parameters (z check passes w.p. 0.62, r₀ check 0.317). Measured: 8.12 over
+16 signatures, 6.25 over 64 (acceptance 64/400 = 16 % against 19.6 %, about
+−1.9σ). Not conclusive, but two high runs warrant instrumenting each
+rejection condition's rate before trusting the 5.5 bound.
+
 ## Parameter derivation
 
 `ryng derive --level {1,3,5}` re-derives every constant from
