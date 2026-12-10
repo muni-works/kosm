@@ -957,7 +957,16 @@ pub struct Score {
     kicks: Vec<(f64, f64)>,
     /// `(t, what)` of every hit, for the report.
     pub hits: Vec<(f64, &'static str)>,
+    /// The makes. The groove's drums stand aside around one: a make off the
+    /// grid has no riser and no silent eighth in front of it, so the groove
+    /// runs into it at full level, the limiter flattens it, and it is heard
+    /// late. `MAKE_BREATH` before it and `MAKE_CLEAR` after, the drums rest.
+    makes: Vec<f64>,
 }
+
+/// How long the groove's drums rest before a make, and after it, s.
+const MAKE_BREATH: f64 = 0.15;
+const MAKE_CLEAR: f64 = 0.08;
 
 #[derive(Clone, Copy)]
 enum Stem {
@@ -980,12 +989,18 @@ impl Score {
             send: vec![0.0; n],
             kicks: Vec::new(),
             hits: Vec::new(),
+            makes: Vec::new(),
         }
+    }
+
+    /// A groove drum at `t` would crowd a make (the make's own kick is at it).
+    fn crowds_a_make(&self, t: f64) -> bool {
+        self.makes.iter().any(|m| (t - m).abs() > 1e-6 && t > m - MAKE_BREATH && t < m + MAKE_CLEAR)
     }
 
     /// Lay mono `x` from `t`, panned (equal power, −1…1), `send` of it into the room.
     fn place(&mut self, stem: Stem, t: f64, x: &[f64], gain: f64, pan: f64, send: f64) {
-        if t < -1.0 || gain == 0.0 {
+        if t < -1.0 || gain == 0.0 || (matches!(stem, Stem::Drums) && self.crowds_a_make(t)) {
             return;
         }
         let bus = match stem {
@@ -1017,6 +1032,9 @@ impl Score {
     /// The floor: its own ring from a bounce, under a thump at its fundamental
     /// that drops an octave and a half into place (ours), and a click.
     fn kick(&mut self, kit: &Kit, t: f64, vel: f64) {
+        if self.crowds_a_make(t) {
+            return;
+        }
         let n = (0.45 * SR) as usize;
         let mut x = vec![0.0; n];
         let (f0, d) = (kit.floor_hz, 6.908 / 0.32);
@@ -1237,6 +1255,7 @@ const OSTINATO: [usize; 8] = [0, 2, 3, 2, 1, 2, 3, 2];
 /// Write the whole arrangement.
 pub fn score(kit: &Kit, grid: &Grid, cues: &Cues) -> Score {
     let mut s = Score::new(cues.duration);
+    s.makes = cues.makes.clone();
     let beats = &grid.beats;
     let tone = |c: Chord, i: usize, octave: i32| {
         let t = c.tones();
@@ -1636,7 +1655,25 @@ fn limit(x: &mut Stereo, ceiling: f64) -> f64 {
 /// loudness and the limiter.
 pub fn master(s: Score, grid: &Grid, ir: &Stereo) -> Mix {
     let n = s.n;
-    let Score { mut drums, mut bass, mut lead, mut pad, fx, mut send, kicks, .. } = s;
+    let Score { mut drums, mut bass, mut lead, mut pad, fx, mut send, kicks, makes, .. } = s;
+    // the breath before a make: the held voices (bass, lead, pad) fade out
+    // over `MAKE_BREATH` and come back on the hit, so the hit lands in space
+    let breath: Vec<f64> = {
+        let mut g = vec![1.0_f64; n];
+        let fade = (0.02 * SR) as usize;
+        for &m in &makes {
+            let (a, b) = ((((m - MAKE_BREATH) * SR).max(0.0)) as usize, ((m * SR) as usize).min(n));
+            for i in a..b {
+                g[i] = g[i].min(1.0 - ((i - a) as f64 / fade as f64).min(1.0));
+            }
+        }
+        g
+    };
+    for bus in [&mut bass.lr, &mut lead.lr, &mut pad.lr] {
+        for c in bus.iter_mut() {
+            c.iter_mut().zip(&breath).for_each(|(v, g)| *v *= g);
+        }
+    }
     saturate(&mut drums.lr, 1.4);
     saturate(&mut bass.lr, 2.2);
     for c in bass.lr.iter_mut() {
