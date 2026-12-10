@@ -111,7 +111,11 @@ mod tests {
     #[test]
     fn the_gpu_facet_projects_to_the_pbr_one() {
         let (mats, by_name) = library_gpu();
-        assert_eq!(by_name.len(), kosm::material::names().len(), "every name is covered");
+        assert_eq!(
+            by_name.len(),
+            kosm::material::names().len(),
+            "every name is covered"
+        );
         for name in kosm::material::names() {
             let m = kosm::material::named(name).expect("a listed name is a material");
             let p = m.pbr();
@@ -126,8 +130,14 @@ mod tests {
             }
             assert!((g.roughness - p.roughness).abs() < 1e-6, "{name} roughness");
             assert!((g.metallic - p.metallic).abs() < 1e-6, "{name} metallic");
-            assert!((g.transmission - p.transmission).abs() < 1e-6, "{name} transmission");
-            assert!((g.film_nm - p.thin_film_thickness).abs() < 1e-6, "{name} film");
+            assert!(
+                (g.transmission - p.transmission).abs() < 1e-6,
+                "{name} transmission"
+            );
+            assert!(
+                (g.film_nm - p.thin_film_thickness).abs() < 1e-6,
+                "{name} film"
+            );
         }
     }
 

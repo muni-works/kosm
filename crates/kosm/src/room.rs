@@ -117,7 +117,11 @@ impl RoomSpec {
     /// A point in the level's frame (metres, origin on the plate top) placed in
     /// the room. The two frames are axis-aligned; only the origin moves.
     pub fn place(&self, level: [f64; 3]) -> [f64; 3] {
-        [self.table[0] + level[0], self.table[1] + level[1], self.table[2] + level[2]]
+        [
+            self.table[0] + level[0],
+            self.table[1] + level[1],
+            self.table[2] + level[2],
+        ]
     }
 
     /// Reflection coefficient of each of the six surfaces, in the order
@@ -226,7 +230,8 @@ pub fn rir(room: &RoomSpec, src: [f64; 3], sr: f64) -> ([Vec<f64>; 2], RirStats)
                             if order > nmax {
                                 continue;
                             }
-                            let g = beta[0].powi(cnt[0].0) * beta[1].powi(cnt[0].1)
+                            let g = beta[0].powi(cnt[0].0)
+                                * beta[1].powi(cnt[0].1)
                                 * beta[2].powi(cnt[1].0)
                                 * beta[3].powi(cnt[1].1)
                                 * beta[4].powi(cnt[2].0)
@@ -244,8 +249,10 @@ pub fn rir(room: &RoomSpec, src: [f64; 3], sr: f64) -> ([Vec<f64>; 2], RirStats)
         }
     }
 
-    let mut ds: Vec<f64> =
-        images.iter().map(|(p, _)| dist(*p, ears[0]).max(dist(*p, ears[1]))).collect();
+    let mut ds: Vec<f64> = images
+        .iter()
+        .map(|(p, _)| dist(*p, ears[0]).max(dist(*p, ears[1])))
+        .collect();
     ds.sort_by(f64::total_cmp);
     let max_d = *ds.last().unwrap_or(&1.0);
     // The **mixing time**: where the image lattice stops being a set of
@@ -257,7 +264,10 @@ pub fn rir(room: &RoomSpec, src: [f64; 3], sr: f64) -> ([Vec<f64>; 2], RirStats)
     let n = ((max_d / C + rt60 * 1.2) * sr) as usize + 64;
 
     let mut out = [vec![0.0; n], vec![0.0; n]];
-    let mut stats = RirStats { images: images.len(), ..Default::default() };
+    let mut stats = RirStats {
+        images: images.len(),
+        ..Default::default()
+    };
     let mut first = usize::MAX;
 
     for (e, ear) in ears.iter().enumerate() {
@@ -335,7 +345,10 @@ pub fn rir(room: &RoomSpec, src: [f64; 3], sr: f64) -> ([Vec<f64>; 2], RirStats)
         lowpass(&mut tail, pole_for(4000.0, sr, 0.5));
         let win = (0.020 * sr) as usize;
         let energy = |b: &[f64], a: usize, c: usize| -> f64 {
-            b[a.min(b.len())..c.min(b.len())].iter().map(|v| v * v).sum()
+            b[a.min(b.len())..c.min(b.len())]
+                .iter()
+                .map(|v| v * v)
+                .sum()
         };
         let early = energy(&out[e], k_mix.saturating_sub(win), k_mix);
         let raw = energy(&tail, k_mix + fade, k_mix + fade + win);
@@ -477,8 +490,12 @@ pub fn mix(
 ) -> (Vec<f32>, Summary) {
     let n = (duration * sr) as usize;
     let mut acc = [vec![0.0; n], vec![0.0; n]];
-    let mut summary =
-        Summary { rt60: room.rt60(), images: 0, ear_distance: 0.0, drr_db: 0.0 };
+    let mut summary = Summary {
+        rt60: room.rt60(),
+        images: 0,
+        ear_distance: 0.0,
+        drr_db: 0.0,
+    };
     for (i, (pos, dry)) in buses.iter().enumerate() {
         let src = room.place(*pos);
         let (h, stats) = rir(room, src, sr);
@@ -532,7 +549,10 @@ mod tests {
     const SR: f64 = 44_100.0;
 
     fn small() -> RoomSpec {
-        RoomSpec { order: 4, ..Default::default() }
+        RoomSpec {
+            order: 4,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -564,7 +584,10 @@ mod tests {
             // 17 cm of head is at most ~22 samples at 44.1 kHz.
             assert!(d.abs() < 30, "ITD {d} samples is impossibly large");
             if let Some(p) = prev {
-                assert!(p * d < 0, "ITD did not flip across the midline: {p} then {d}");
+                assert!(
+                    p * d < 0,
+                    "ITD did not flip across the midline: {p} then {d}"
+                );
             }
             prev = Some(d);
         }
@@ -579,7 +602,9 @@ mod tests {
         let mut prev = f64::INFINITY;
         let mut windows = 0;
         while k + win < h[0].len() {
-            let e: f64 = (0..2).map(|e| h[e][k..k + win].iter().map(|v| v * v).sum::<f64>()).sum();
+            let e: f64 = (0..2)
+                .map(|e| h[e][k..k + win].iter().map(|v| v * v).sum::<f64>())
+                .sum();
             assert!(e < prev, "50 ms window {windows} has energy {e} ≥ {prev}");
             prev = e;
             k += win;
@@ -596,7 +621,10 @@ mod tests {
         let (_, b) = rir(&r, r.place([0.0, 0.0, 0.0]), SR);
         assert!(b.images > a.images);
         // More absorption means less energy behind the direct sound.
-        let quiet = RoomSpec { absorb: [0.7, 0.7, 0.7], ..small() };
+        let quiet = RoomSpec {
+            absorb: [0.7, 0.7, 0.7],
+            ..small()
+        };
         let (_, c) = rir(&quiet, quiet.place([0.0, 0.0, 0.0]), SR);
         assert!(c.drr_db() > a.drr_db(), "{} vs {}", c.drr_db(), a.drr_db());
     }
@@ -615,4 +643,3 @@ mod tests {
         }
     }
 }
-

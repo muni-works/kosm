@@ -49,7 +49,9 @@ const GRAIN_DENSITY: f64 = 2650.0;
 pub fn ball_world() -> anyhow::Result<World> {
     let r = BALL_RADIUS * 1e3;
     let built = build(&Params::default(), move |b| {
-        b.body("plate").boxed(300.0, 300.0, 20.0).at(0.0, 0.0, -10.0);
+        b.body("plate")
+            .boxed(300.0, 300.0, 20.0)
+            .at(0.0, 0.0, -10.0);
         b.body("ball").sphere(r).dynamic(0.05).at(0.0, 0.0, r);
     })?;
     Ok(built.world)
@@ -75,7 +77,12 @@ pub struct Ball {
 
 impl Ball {
     pub fn new(material: &Material) -> Self {
-        Self { material: material.clone(), width: 320, height: 240, spp: 64 }
+        Self {
+            material: material.clone(),
+            width: 320,
+            height: 240,
+            spp: 64,
+        }
     }
 
     pub fn with_spp(mut self, spp: u32) -> Self {
@@ -100,11 +107,17 @@ impl Lens for Ball {
             for i in 0..kosm_render::Geometry::len(&geom) {
                 bounds.include(&kosm_render::Geometry::bounds(&geom, i));
             }
-            objects.push(kosm_render::Object::new(Arc::new(kosm_render::Bvh::build(geom)), pbr));
+            objects.push(kosm_render::Object::new(
+                Arc::new(kosm_render::Bvh::build(geom)),
+                pbr,
+            ));
         };
         for (i, body) in model.bodies.iter().enumerate() {
             if !body.collisions.is_empty() {
-                take(crate::analytic::from_colliders(&xforms[i], &body.collisions), plate);
+                take(
+                    crate::analytic::from_colliders(&xforms[i], &body.collisions),
+                    plate,
+                );
             }
             if let Some(Geometry::Sphere { radius }) = body.geometry {
                 let c = xforms[i].body_to_world_point(Vec3::zeros());
@@ -130,9 +143,13 @@ impl Lens for Ball {
         let eye = Vec3::new(0.075, -0.105, 0.055);
         let target = Vec3::new(0.0, 0.0, BALL_RADIUS);
         let pose = phyz_camera::CameraPose::look_at(eye, target, Vec3::z());
-        let intr = phyz_world::CameraIntrinsics::from_vfov(self.width, self.height, 0.6, 0.005, 10.0);
+        let intr =
+            phyz_world::CameraIntrinsics::from_vfov(self.width, self.height, 0.6, 0.005, 10.0);
         let cam = crate::frame::camera(&pose, &intr);
-        let opts = kosm_render::PathTraceOptions { spp: self.spp, ..Default::default() };
+        let opts = kosm_render::PathTraceOptions {
+            spp: self.spp,
+            ..Default::default()
+        };
         let film = kosm_render::pathtrace::render(&scene, &cam, self.width, self.height, &opts);
         image::RgbaImage::from_raw(film.width, film.height, film.to_srgb8(0.7, false))
             .expect("film is width x height x 4")
@@ -276,7 +293,9 @@ pub fn settle(m: &Material) -> Option<f64> {
 /// a material with itself to itself exactly.
 fn one_drop(m: &Material, height: f64) -> Bounce {
     let world = drop_world(m, height);
-    let step = PhyzStep::new(DT).with_ground(0.0).with_material(m.contact());
+    let step = PhyzStep::new(DT)
+        .with_ground(0.0)
+        .with_material(m.contact());
     // Long enough to fall from the highest drop and come back: 0.2 s down,
     // and no rebound of a physical restitution takes longer to come back up.
     let traj = rollout(&world, &step, &Zero, 900);
@@ -288,14 +307,22 @@ fn one_drop(m: &Material, height: f64) -> Bounce {
     // through — a height test finds the moment it finally settles, tens of
     // bounces later, and reports no rebound at all.
     let Some(impact) = (1..vz.len()).find(|&i| vz[i] > 0.0 && vz[i - 1] <= 0.0) else {
-        return Bounce { drop_m: height, rebound_m: 0.0, ratio: 0.0 };
+        return Bounce {
+            drop_m: height,
+            rebound_m: 0.0,
+            ratio: 0.0,
+        };
     };
     // The highest point after it. Every later apex is lower than the first —
     // restitution is not a gain — so the maximum over the rest of the rollout
     // *is* the first rebound.
     let peak = z[impact..].iter().copied().fold(BALL_RADIUS, f64::max);
     let rebound = (peak - BALL_RADIUS).max(0.0);
-    Bounce { drop_m: height, rebound_m: rebound, ratio: rebound / height }
+    Bounce {
+        drop_m: height,
+        rebound_m: rebound,
+        ratio: rebound / height,
+    }
 }
 
 /// A free sphere of `m`, `height` metres above a plane at `z = 0`.
@@ -303,7 +330,11 @@ fn drop_world(m: &Material, height: f64) -> World {
     let r = BALL_RADIUS;
     let mass = m.density.max(1e-6) * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
     let i = 0.4 * mass * r * r;
-    let inertia = SpatialInertia::new(mass, Vec3::zeros(), Mat3::from_diagonal(&Vec3::new(i, i, i)));
+    let inertia = SpatialInertia::new(
+        mass,
+        Vec3::zeros(),
+        Mat3::from_diagonal(&Vec3::new(i, i, i)),
+    );
     let mut model = ModelBuilder::new()
         .gravity(Vec3::new(0.0, 0.0, -GRAVITY))
         .dt(DT)
@@ -353,20 +384,38 @@ mod tests {
     fn a_bell_rings_where_a_liquid_does_not() {
         let bronze = ring_spectrum(&named("bell bronze").expect("bronze"));
         assert_eq!(bronze.len(), 5);
-        assert!(bronze[0] > 0.0 && bronze.windows(2).all(|w| w[1] > w[0]), "{bronze:?}");
+        assert!(
+            bronze[0] > 0.0 && bronze.windows(2).all(|w| w[1] > w[0]),
+            "{bronze:?}"
+        );
         // stiffer per unit mass rings higher, and that is a wave speed, not a
         // modulus: lead crystal is softer than bell bronze and three times
         // lighter, so it rings *above* it.
         let lead = ring_spectrum(&named("lead crystal").expect("lead crystal"));
-        assert!(lead[0] > bronze[0], "bronze {} vs lead crystal {}", bronze[0], lead[0]);
+        assert!(
+            lead[0] > bronze[0],
+            "bronze {} vs lead crystal {}",
+            bronze[0],
+            lead[0]
+        );
         let pewter = ring_spectrum(&named("pewter").expect("pewter"));
-        assert!(bronze[0] > pewter[0], "bronze {} vs pewter {}", bronze[0], pewter[0]);
+        assert!(
+            bronze[0] > pewter[0],
+            "bronze {} vs pewter {}",
+            bronze[0],
+            pewter[0]
+        );
         // Rubber's breathing mode is an order of magnitude below the bell's —
         // not zero, because a nearly incompressible solid still has a fast
         // dilatational wave; what rubber lacks is the Q to hold the note, and
         // that is the loss factor, checked in the library's own test.
         let rubber = ring_spectrum(&named("rubber").expect("rubber"));
-        assert!(rubber[0] * 5.0 < bronze[0], "rubber {} vs bronze {}", rubber[0], bronze[0]);
+        assert!(
+            rubber[0] * 5.0 < bronze[0],
+            "rubber {} vs bronze {}",
+            rubber[0],
+            bronze[0]
+        );
         // an incompressible liquid has no breathing mode, and says so
         assert!(ring_spectrum(&named("water").expect("water")).is_empty());
         assert!(ring_spectrum(&named("candle flame").expect("flame")).is_empty());
@@ -375,7 +424,10 @@ mod tests {
     #[test]
     fn a_grain_settles_through_a_liquid_and_not_through_a_solid() {
         let water = settle(&named("water").expect("water")).expect("water is a liquid");
-        assert!(water > 1e-3 && water < 0.1, "settling {water} m/s is not a fine grain in water");
+        assert!(
+            water > 1e-3 && water < 0.1,
+            "settling {water} m/s is not a fine grain in water"
+        );
         // sea water is denser and more viscous, so the grain is slower
         let sea = settle(&named("sea water").expect("sea water")).expect("a liquid");
         assert!(sea < water);
@@ -407,7 +459,12 @@ mod tests {
     #[test]
     fn a_material_ball_is_a_lens_over_one_canonical_world() -> anyhow::Result<()> {
         let world = ball_world()?;
-        let ball = Ball { material: named("brass").expect("brass"), width: 24, height: 18, spp: 1 };
+        let ball = Ball {
+            material: named("brass").expect("brass"),
+            width: 24,
+            height: 18,
+            spp: 1,
+        };
         let image = ball.see(&world);
         assert_eq!(image.dimensions(), (24, 18));
         // the lens read the world and changed nothing about it

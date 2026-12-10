@@ -19,7 +19,9 @@
 use std::path::Path;
 
 use phyz_camera::CameraPose;
-use phyz_diff::{ConvexContactRollout, FinalStateObjective, convex_adjoint_gradient, convex_rollout_objective};
+use phyz_diff::{
+    ConvexContactRollout, FinalStateObjective, convex_adjoint_gradient, convex_rollout_objective,
+};
 use phyz_math::{DVec, Mat3, SpatialTransform, SpatialTransformExt, Vec3};
 use phyz_world::CameraIntrinsics;
 
@@ -61,11 +63,12 @@ pub fn shadow(lamp: &Lamp, xf: &SpatialTransform, c: Vec3) -> ([f64; 2], [[f64; 
 pub fn objective(lamp: Lamp, xf: SpatialTransform) -> FinalStateObjective<'static> {
     let lamp: &'static Lamp = Box::leak(Box::new(lamp));
     let xf: &'static SpatialTransform = Box::leak(Box::new(xf));
-    let value: &'static dyn Fn(&[f64], &[f64]) -> f64 = Box::leak(Box::new(move |q: &[f64], _: &[f64]| {
-        let (s, _) = shadow(lamp, xf, Vec3::new(q[POS], q[POS + 1], q[POS + 2]));
-        let (dx, dy) = (s[0] - lamp.target[0], s[1] - lamp.target[1]);
-        dx * dx + dy * dy
-    }));
+    let value: &'static dyn Fn(&[f64], &[f64]) -> f64 =
+        Box::leak(Box::new(move |q: &[f64], _: &[f64]| {
+            let (s, _) = shadow(lamp, xf, Vec3::new(q[POS], q[POS + 1], q[POS + 2]));
+            let (dx, dy) = (s[0] - lamp.target[0], s[1] - lamp.target[1]);
+            dx * dx + dy * dy
+        }));
     type GradFn = dyn Fn(&[f64], &[f64]) -> (Vec<f64>, Vec<f64>);
     let gradient: &'static GradFn = Box::leak(Box::new(move |q: &[f64], v: &[f64]| {
         let (s, j) = shadow(lamp, xf, Vec3::new(q[POS], q[POS + 1], q[POS + 2]));
@@ -105,7 +108,11 @@ pub fn draw(
     // Silhouette: the great circle perpendicular to the lamp ray through the
     // centre; each point casts along its own ray onto the plate.
     let to_lamp = (lamp.pos - c).normalize();
-    let u = if to_lamp.x.abs() < 0.9 { Vec3::x() } else { Vec3::y() };
+    let u = if to_lamp.x.abs() < 0.9 {
+        Vec3::x()
+    } else {
+        Vec3::y()
+    };
     let e1 = to_lamp.cross(&u).normalize();
     let e2 = to_lamp.cross(&e1);
     let n = 64;
@@ -124,7 +131,11 @@ pub fn draw(
     let mut ring = Vec::new();
     for k in 0..n {
         let a = std::f64::consts::TAU * k as f64 / n as f64;
-        let p = Vec3::new(lamp.target[0] + 0.012 * a.cos(), lamp.target[1] + 0.012 * a.sin(), 0.0005);
+        let p = Vec3::new(
+            lamp.target[0] + 0.012 * a.cos(),
+            lamp.target[1] + 0.012 * a.sin(),
+            0.0005,
+        );
         if let Some(px) = pose.project(intr, xf.body_to_world_point(p)) {
             ring.push(px);
         }
@@ -142,10 +153,30 @@ fn fill_polygon(img: &mut image::RgbaImage, poly: &[(f64, f64)], rgba: [u8; 4]) 
         return;
     }
     let (w, h) = (img.width() as i64, img.height() as i64);
-    let x0 = poly.iter().map(|p| p.0).fold(f64::MAX, f64::min).floor().max(0.0) as i64;
-    let x1 = poly.iter().map(|p| p.0).fold(f64::MIN, f64::max).ceil().min((w - 1) as f64) as i64;
-    let y0 = poly.iter().map(|p| p.1).fold(f64::MAX, f64::min).floor().max(0.0) as i64;
-    let y1 = poly.iter().map(|p| p.1).fold(f64::MIN, f64::max).ceil().min((h - 1) as f64) as i64;
+    let x0 = poly
+        .iter()
+        .map(|p| p.0)
+        .fold(f64::MAX, f64::min)
+        .floor()
+        .max(0.0) as i64;
+    let x1 = poly
+        .iter()
+        .map(|p| p.0)
+        .fold(f64::MIN, f64::max)
+        .ceil()
+        .min((w - 1) as f64) as i64;
+    let y0 = poly
+        .iter()
+        .map(|p| p.1)
+        .fold(f64::MAX, f64::min)
+        .floor()
+        .max(0.0) as i64;
+    let y1 = poly
+        .iter()
+        .map(|p| p.1)
+        .fold(f64::MIN, f64::max)
+        .ceil()
+        .min((h - 1) as f64) as i64;
     for y in y0..=y1 {
         for x in x0..=x1 {
             if inside(poly, x as f64 + 0.5, y as f64 + 0.5) {
@@ -232,10 +263,20 @@ pub fn solve_release<'a>(
             }
         }
     }
-    log(format!("lamp   grid: best of 21 releases is ({:+.3}, {:+.3}), shadow miss {:.4} m", xy[0], xy[1], j.sqrt()));
+    log(format!(
+        "lamp   grid: best of 21 releases is ({:+.3}, {:+.3}), shadow miss {:.4} m",
+        xy[0],
+        xy[1],
+        j.sqrt()
+    ));
     let mut step = 0.01;
     for it in 0..14 {
-        log(format!("lamp   it {it:2}  release ({:+.3}, {:+.3})  shadow miss {:.4} m", xy[0], xy[1], j.sqrt()));
+        log(format!(
+            "lamp   it {it:2}  release ({:+.3}, {:+.3})  shadow miss {:.4} m",
+            xy[0],
+            xy[1],
+            j.sqrt()
+        ));
         if j.sqrt() < 0.002 {
             break;
         }
@@ -263,7 +304,10 @@ pub fn solve_release<'a>(
             step *= 0.5;
         }
         if !accepted {
-            log(format!("lamp   no descent direction within {:.1} mm; stopping", step * 2e3));
+            log(format!(
+                "lamp   no descent direction within {:.1} mm; stopping",
+                step * 2e3
+            ));
             break;
         }
     }

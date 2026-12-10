@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui;
-use eframe::egui_wgpu::{self, wgpu, CallbackResources, CallbackTrait, ScreenDescriptor};
+use eframe::egui_wgpu::{self, CallbackResources, CallbackTrait, ScreenDescriptor, wgpu};
 use serde::Deserialize;
 use tang::Vec3 as V;
 use wgpu::util::DeviceExt as _;
@@ -116,7 +116,15 @@ fn one_sixtieth() -> f64 {
 impl Ride {
     /// A live ride before its header has arrived: nothing to draw yet.
     fn empty() -> Self {
-        Self { name: String::new(), dt: one_sixtieth(), meshes: Vec::new(), fixed: Vec::new(), actors: Vec::new(), track: 0, frames: Vec::new() }
+        Self {
+            name: String::new(),
+            dt: one_sixtieth(),
+            meshes: Vec::new(),
+            fixed: Vec::new(),
+            actors: Vec::new(),
+            track: 0,
+            frames: Vec::new(),
+        }
     }
 
     pub fn load(path: &Path) -> anyhow::Result<Self> {
@@ -129,7 +137,11 @@ impl Ride {
     }
 
     fn duration(&self) -> f64 {
-        self.frames.last().map(|f| f.t).unwrap_or(0.0).max(self.dt * self.frames.len().saturating_sub(1) as f64)
+        self.frames
+            .last()
+            .map(|f| f.t)
+            .unwrap_or(0.0)
+            .max(self.dt * self.frames.len().saturating_sub(1) as f64)
     }
 
     /// Every instance to draw at `frame`, grouped by mesh index.
@@ -141,9 +153,14 @@ impl Ride {
             }
         }
         for (i, a) in self.actors.iter().enumerate() {
-            let Some((p, q)) = self.frames.get(frame).and_then(|f| f.poses.get(i)).copied() else { continue };
+            let Some((p, q)) = self.frames.get(frame).and_then(|f| f.poses.get(i)).copied() else {
+                continue;
+            };
             if let Some(slot) = out.get_mut(a.mesh) {
-                slot.push(Instance::new(compose(rigid(p, q), rigid(a.offset_pos, a.offset_quat)), a.colour));
+                slot.push(Instance::new(
+                    compose(rigid(p, q), rigid(a.offset_pos, a.offset_quat)),
+                    a.colour,
+                ));
             }
         }
         out
@@ -151,7 +168,12 @@ impl Ride {
 
     /// Where the camera looks: the tracked actor, or the origin.
     fn tracked(&self, frame: usize) -> V<f64> {
-        let Some((p, _)) = self.frames.get(frame).and_then(|f| f.poses.get(self.track)).copied() else {
+        let Some((p, _)) = self
+            .frames
+            .get(frame)
+            .and_then(|f| f.poses.get(self.track))
+            .copied()
+        else {
             return V::new(0.0, 0.0, 0.0);
         };
         V::new(p[0], p[1], p[2])
@@ -162,12 +184,29 @@ impl Ride {
 
 /// A column-major 4×4 from a position and a `[w, x, y, z]` quaternion.
 fn rigid(pos: [f64; 3], q: [f64; 4]) -> [[f32; 4]; 4] {
-    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt().max(1e-12);
+    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+        .sqrt()
+        .max(1e-12);
     let (w, x, y, z) = (q[0] / n, q[1] / n, q[2] / n, q[3] / n);
     let m = [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0],
-        [2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0],
-        [2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0],
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+            0.0,
+        ],
+        [
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+            0.0,
+        ],
+        [
+            2.0 * (x * z + y * w),
+            2.0 * (y * z - x * w),
+            1.0 - 2.0 * (x * x + y * y),
+            0.0,
+        ],
         [pos[0], pos[1], pos[2], 1.0],
     ];
     m.map(|c| c.map(|v| v as f32))
@@ -202,7 +241,10 @@ struct Instance {
 
 impl Instance {
     fn new(m: [[f32; 4]; 4], colour: [f32; 3]) -> Self {
-        Self { m, colour: [colour[0], colour[1], colour[2], 1.0] }
+        Self {
+            m,
+            colour: [colour[0], colour[1], colour[2], 1.0],
+        }
     }
 }
 
@@ -218,10 +260,22 @@ struct Uniforms {
 fn tri(out: &mut Vec<Vertex>, a: [f32; 3], b: [f32; 3], c: [f32; 3]) {
     let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    let n = [
+        e1[1] * e2[2] - e1[2] * e2[1],
+        e1[2] * e2[0] - e1[0] * e2[2],
+        e1[0] * e2[1] - e1[1] * e2[0],
+    ];
     let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-    let n = if l > 1e-20 { [n[0] / l, n[1] / l, n[2] / l] } else { [0.0, 0.0, 1.0] };
-    out.extend_from_slice(&[Vertex { pos: a, nrm: n }, Vertex { pos: b, nrm: n }, Vertex { pos: c, nrm: n }]);
+    let n = if l > 1e-20 {
+        [n[0] / l, n[1] / l, n[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    out.extend_from_slice(&[
+        Vertex { pos: a, nrm: n },
+        Vertex { pos: b, nrm: n },
+        Vertex { pos: c, nrm: n },
+    ]);
 }
 
 fn tessellate(def: &MeshDef) -> anyhow::Result<Vec<Vertex>> {
@@ -260,7 +314,11 @@ fn tessellate(def: &MeshDef) -> anyhow::Result<Vec<Vertex>> {
             let p = |i: usize, j: usize| {
                 let th = std::f32::consts::PI * j as f32 / rings as f32;
                 let ph = std::f32::consts::TAU * i as f32 / seg as f32;
-                [r * th.sin() * ph.cos(), r * th.sin() * ph.sin(), r * th.cos()]
+                [
+                    r * th.sin() * ph.cos(),
+                    r * th.sin() * ph.sin(),
+                    r * th.cos(),
+                ]
             };
             for j in 0..rings {
                 for i in 0..seg {
@@ -269,18 +327,31 @@ fn tessellate(def: &MeshDef) -> anyhow::Result<Vec<Vertex>> {
                 }
             }
         }
-        MeshDef::Cylinder { radius, half_length, axis } => {
+        MeshDef::Cylinder {
+            radius,
+            half_length,
+            axis,
+        } => {
             let (r, hl) = (*radius as f32, *half_length as f32);
             // a frame with `axis` as its length direction
             let a = V::new(axis[0], axis[1], axis[2]);
-            let a = if a.norm() > 1e-9 { a.normalize() } else { V::new(0.0, 0.0, 1.0) };
-            let helper = if a.z.abs() < 0.9 { V::new(0.0, 0.0, 1.0) } else { V::new(1.0, 0.0, 0.0) };
+            let a = if a.norm() > 1e-9 {
+                a.normalize()
+            } else {
+                V::new(0.0, 0.0, 1.0)
+            };
+            let helper = if a.z.abs() < 0.9 {
+                V::new(0.0, 0.0, 1.0)
+            } else {
+                V::new(1.0, 0.0, 0.0)
+            };
             let e1 = a.cross(&helper).normalize();
             let e2 = a.cross(&e1);
             let seg = 20usize;
             let p = |i: usize, end: f32| {
                 let t = std::f32::consts::TAU * i as f32 / seg as f32;
-                let q = a * (hl * end) as f64 + e1 * (r * t.cos()) as f64 + e2 * (r * t.sin()) as f64;
+                let q =
+                    a * (hl * end) as f64 + e1 * (r * t.cos()) as f64 + e2 * (r * t.sin()) as f64;
                 [q.x as f32, q.y as f32, q.z as f32]
             };
             let cap = |end: f32| {
@@ -316,11 +387,21 @@ pub struct Resources {
     blit_bind: Option<wgpu::BindGroup>,
     sampler: wgpu::Sampler,
     meshes: Vec<MeshGpu>,
-    color: Option<(wgpu::Texture, wgpu::TextureView, wgpu::TextureView, u32, u32)>,
+    color: Option<(
+        wgpu::Texture,
+        wgpu::TextureView,
+        wgpu::TextureView,
+        u32,
+        u32,
+    )>,
 }
 
 impl Resources {
-    pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat, ride: &Ride) -> anyhow::Result<Self> {
+    pub fn new(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        ride: &Ride,
+    ) -> anyhow::Result<Self> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ride"),
             source: wgpu::ShaderSource::Wgsl(include_str!("ride.wgsl").into()),
@@ -336,47 +417,98 @@ impl Resources {
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             }],
         });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ride"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniforms.as_entire_binding(),
+            }],
         });
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 0,
+                    shader_location: 0,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 12,
+                    shader_location: 1,
+                },
             ],
         };
         let instance_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Instance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 2 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 3 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 4 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 5 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 64, shader_location: 6 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 0,
+                    shader_location: 2,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 16,
+                    shader_location: 3,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 32,
+                    shader_location: 4,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 48,
+                    shader_location: 5,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 64,
+                    shader_location: 6,
+                },
             ],
         };
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ride"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ride"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ride"),
             layout: Some(&pl),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), buffers: &[Some(vertex_layout), Some(instance_layout)], compilation_options: Default::default() },
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(vertex_layout), Some(instance_layout)],
+                compilation_options: Default::default(),
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
                 compilation_options: Default::default(),
             }),
             // authored STLs are inconsistently wound: cull nothing
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
@@ -395,24 +527,49 @@ impl Resources {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
-        let blit_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ride blit"), bind_group_layouts: &[Some(&blit_layout)], immediate_size: 0 });
+        let blit_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ride blit"),
+            bind_group_layouts: &[Some(&blit_layout)],
+            immediate_size: 0,
+        });
         let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ride blit"),
             layout: Some(&blit_pl),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_blit"), buffers: &[], compilation_options: Default::default() },
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_blit"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_blit"),
-                targets: &[Some(wgpu::ColorTargetState { format: target_format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
                 compilation_options: Default::default(),
             }),
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
@@ -424,11 +581,21 @@ impl Resources {
         let mut meshes = Vec::with_capacity(ride.meshes.len());
         for (i, def) in ride.meshes.iter().enumerate() {
             let verts = tessellate(def)?;
-            let cap = (ride.fixed.iter().filter(|f| f.mesh == i).count() + ride.actors.iter().filter(|a| a.mesh == i).count()).max(1) as u32;
+            let cap = (ride.fixed.iter().filter(|f| f.mesh == i).count()
+                + ride.actors.iter().filter(|a| a.mesh == i).count())
+            .max(1) as u32;
             meshes.push(MeshGpu {
                 vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("ride mesh"),
-                    contents: bytemuck::cast_slice(if verts.is_empty() { &[Vertex { pos: [0.0; 3], nrm: [0.0, 0.0, 1.0] }][..].as_ref() } else { verts.as_slice() }),
+                    contents: bytemuck::cast_slice(if verts.is_empty() {
+                        &[Vertex {
+                            pos: [0.0; 3],
+                            nrm: [0.0, 0.0, 1.0],
+                        }][..]
+                            .as_ref()
+                    } else {
+                        verts.as_slice()
+                    }),
                     usage: wgpu::BufferUsages::VERTEX,
                 }),
                 n: verts.len() as u32,
@@ -469,17 +636,27 @@ impl Resources {
         }
         let color = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ride color"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ride depth"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -493,8 +670,14 @@ impl Resources {
             label: Some("ride blit"),
             layout: &self.blit_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cv) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&cv),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         }));
         self.color = Some((color, cv, dv, w, h));
@@ -510,7 +693,14 @@ struct RideCallback {
 }
 
 impl CallbackTrait for RideCallback {
-    fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue, _s: &ScreenDescriptor, _e: &mut wgpu::CommandEncoder, resources: &mut CallbackResources) -> Vec<wgpu::CommandBuffer> {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _s: &ScreenDescriptor,
+        _e: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
         let _ = device.poll(wgpu::PollType::Poll);
         let res: &mut Resources = resources.get_mut().expect("ride resources");
         let (w, h) = (self.size.0.max(8), self.size.1.max(8));
@@ -532,7 +722,9 @@ impl CallbackTrait for RideCallback {
         }
 
         let (_, cv, dv, _, _) = res.color.as_ref().unwrap();
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ride") });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ride"),
+        });
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ride"),
@@ -540,11 +732,22 @@ impl CallbackTrait for RideCallback {
                     view: cv,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.55, g: 0.68, b: 0.85, a: 1.0 }), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.55,
+                            g: 0.68,
+                            b: 0.85,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: dv,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -574,7 +777,12 @@ impl CallbackTrait for RideCallback {
         vec![cmd]
     }
 
-    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, resources: &CallbackResources) {
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+    ) {
         let res: &Resources = resources.get().expect("ride resources");
         if let Some(bind) = &res.blit_bind {
             pass.set_pipeline(&res.blit_pipeline);
@@ -638,7 +846,13 @@ struct Live {
 impl Live {
     fn spawn(opts: LiveOpts) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut live = Self { opts, child: None, rx, ended: None, error: None };
+        let mut live = Self {
+            opts,
+            child: None,
+            rx,
+            ended: None,
+            error: None,
+        };
         live.start(tx);
         live
     }
@@ -772,7 +986,13 @@ struct RideApp {
 }
 
 impl RideApp {
-    fn new(cc: &eframe::CreationContext<'_>, ride: Ride, live: Option<Live>, frame: usize, shot: Option<PathBuf>) -> anyhow::Result<Self> {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        ride: Ride,
+        live: Option<Live>,
+        frame: usize,
+        shot: Option<PathBuf>,
+    ) -> anyhow::Result<Self> {
         let cursor = frame.min(ride.frames.len().saturating_sub(1));
         let mut app = Self {
             ride,
@@ -784,7 +1004,11 @@ impl RideApp {
             playing: shot.is_none(),
             speed: 1.0,
             accum: 0.0,
-            camera: Camera { eye: V::new(0.0, -2.0, 1.0), target: V::new(0.0, 0.0, 0.0), vfov: 0.9 },
+            camera: Camera {
+                eye: V::new(0.0, -2.0, 1.0),
+                target: V::new(0.0, 0.0, 0.0),
+                vfov: 0.9,
+            },
             // 25° up, 2.2 m back, looking along +x at the actor
             // `--orbit=az_deg,el_deg,dist_m` frames a shot without a hand on the mouse.
             orbit: std::env::args()
@@ -824,7 +1048,9 @@ impl RideApp {
 
     /// Drain everything the reader thread has parsed since the last repaint.
     fn pump(&mut self) {
-        let Some(live) = self.live.as_mut() else { return };
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
         live.poll_child();
         loop {
             match live.rx.try_recv() {
@@ -854,22 +1080,44 @@ impl RideApp {
             Some(Some(code)) => format!("child ended ({code})"),
             Some(None) => "child ended (killed)".to_string(),
         };
-        Some(format!("live: {} frames, t = {t:.2} s, {child}", self.ride.frames.len()))
+        Some(format!(
+            "live: {} frames, t = {t:.2} s, {child}",
+            self.ride.frames.len()
+        ))
     }
 
     fn aim(&mut self) {
         let (az, el, dist) = self.orbit;
         self.camera.target = self.ride.tracked(self.cursor);
-        self.camera.eye = self.camera.target + V::new(dist * el.cos() * az.cos(), dist * el.cos() * az.sin(), dist * el.sin());
+        self.camera.eye = self.camera.target
+            + V::new(
+                dist * el.cos() * az.cos(),
+                dist * el.cos() * az.sin(),
+                dist * el.sin(),
+            );
     }
 
     /// The knobs and the restart button: a live ride is re-run, not re-read.
     fn controls(&mut self, ui: &mut egui::Ui) {
-        let Some(live) = self.live.as_mut() else { return };
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
         ui.horizontal(|ui| {
             ui.add(egui::Slider::new(&mut live.opts.shove, 0.0..=40.0).text("shove peak (N·s)"));
-            ui.add(egui::DragValue::new(&mut live.opts.shove_at).speed(0.05).range(0.0..=60.0).prefix("at ").suffix(" s"));
-            ui.add(egui::DragValue::new(&mut live.opts.duration).speed(0.1).range(0.1..=600.0).prefix("for ").suffix(" s"));
+            ui.add(
+                egui::DragValue::new(&mut live.opts.shove_at)
+                    .speed(0.05)
+                    .range(0.0..=60.0)
+                    .prefix("at ")
+                    .suffix(" s"),
+            );
+            ui.add(
+                egui::DragValue::new(&mut live.opts.duration)
+                    .speed(0.1)
+                    .range(0.1..=600.0)
+                    .prefix("for ")
+                    .suffix(" s"),
+            );
             if ui.button("restart").clicked() {
                 live.restart();
                 self.ride.frames.clear();
@@ -905,16 +1153,32 @@ impl eframe::App for RideApp {
             if step >= 1.0 {
                 self.accum -= step * self.ride.dt;
                 let next = self.cursor + step as usize;
-                self.cursor = if self.live.is_some() { next.min(n - 1) } else { next % n };
+                self.cursor = if self.live.is_some() {
+                    next.min(n - 1)
+                } else {
+                    next % n
+                };
             }
         }
         self.cursor = self.cursor.min(n.saturating_sub(1));
         self.aim();
 
-        let t = self.ride.frames.get(self.cursor).map(|f| f.t).unwrap_or(0.0);
+        let t = self
+            .ride
+            .frames
+            .get(self.cursor)
+            .map(|f| f.t)
+            .unwrap_or(0.0);
         egui::Panel::bottom("transport").show(root, |ui| {
             ui.horizontal(|ui| {
-                if ui.button(if self.playing { "⏸ pause" } else { "▶ play" }).clicked() {
+                if ui
+                    .button(if self.playing {
+                        "⏸ pause"
+                    } else {
+                        "▶ play"
+                    })
+                    .clicked()
+                {
                     self.playing = !self.playing;
                 }
                 if self.live.is_some() {
@@ -922,7 +1186,10 @@ impl eframe::App for RideApp {
                 }
                 if n > 0 {
                     let mut c = self.cursor;
-                    if ui.add(egui::Slider::new(&mut c, 0..=n - 1).text("frame")).changed() {
+                    if ui
+                        .add(egui::Slider::new(&mut c, 0..=n - 1).text("frame"))
+                        .changed()
+                    {
                         // scrubbing is a deliberate step off the live edge
                         self.cursor = c;
                         self.playing = false;
@@ -973,9 +1240,19 @@ impl eframe::App for RideApp {
                 self.aim();
             }
             if !self.ready || n == 0 {
-                ui.painter().rect_filled(rect, 0.0, egui::Color32::from_gray(20));
-                let msg = self.error.clone().unwrap_or_else(|| "waiting for the first frame…".into());
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(18.0), egui::Color32::from_gray(170));
+                ui.painter()
+                    .rect_filled(rect, 0.0, egui::Color32::from_gray(20));
+                let msg = self
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "waiting for the first frame…".into());
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    msg,
+                    egui::FontId::proportional(18.0),
+                    egui::Color32::from_gray(170),
+                );
                 return;
             }
             let ppp = ctx.pixels_per_point();
@@ -993,7 +1270,8 @@ impl eframe::App for RideApp {
         // headless verification: draw once, save, quit. A live ride waits for
         // the frame to arrive — or for the child to end without ever sending it.
         if let Some(path) = self.shot.clone() {
-            let arrived = n > self.shot_frame || (n > 0 && !self.live.as_ref().map(|l| l.running()).unwrap_or(false));
+            let arrived = n > self.shot_frame
+                || (n > 0 && !self.live.as_ref().map(|l| l.running()).unwrap_or(false));
             if arrived && self.ready {
                 self.cursor = self.shot_frame.min(n - 1);
                 self.ticks += 1;
@@ -1024,17 +1302,32 @@ pub fn run(source: Source) -> anyhow::Result<()> {
     let (ride, live) = match source {
         Source::File(path) => {
             let ride = Ride::load(&path)?;
-            eprintln!("{}: {} frames, {} meshes, {} actors", path.display(), ride.frames.len(), ride.meshes.len(), ride.actors.len());
+            eprintln!(
+                "{}: {} frames, {} meshes, {} actors",
+                path.display(),
+                ride.frames.len(),
+                ride.meshes.len(),
+                ride.actors.len()
+            );
             (ride, None)
         }
         Source::Live(opts) => (Ride::empty(), Some(Live::spawn(opts))),
     };
-    let frame: usize = std::env::args().find_map(|a| a.strip_prefix("--frame=").and_then(|v| v.parse().ok())).unwrap_or(0);
-    let shot: Option<PathBuf> = std::env::args().find_map(|a| a.strip_prefix("--shot=").map(PathBuf::from));
+    let frame: usize = std::env::args()
+        .find_map(|a| a.strip_prefix("--frame=").and_then(|v| v.parse().ok()))
+        .unwrap_or(0);
+    let shot: Option<PathBuf> =
+        std::env::args().find_map(|a| a.strip_prefix("--shot=").map(PathBuf::from));
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 760.0]).with_title("Kosm view — the ride"),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 760.0])
+            .with_title("Kosm view — the ride"),
         ..Default::default()
     };
-    eframe::run_native("Kosm view", options, Box::new(move |cc| Ok(Box::new(RideApp::new(cc, ride, live, frame, shot)?))))
-        .map_err(|e| anyhow::anyhow!("{e}"))
+    eframe::run_native(
+        "Kosm view",
+        options,
+        Box::new(move |cc| Ok(Box::new(RideApp::new(cc, ride, live, frame, shot)?))),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
 }

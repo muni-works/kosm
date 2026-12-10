@@ -124,7 +124,11 @@ fn summarise(name: &str, a: &[f64], b: &[f64]) -> ColumnDiff {
     ColumnDiff {
         name: name.to_owned(),
         max_abs,
-        mean_abs: if a.is_empty() { 0.0 } else { sum / a.len() as f64 },
+        mean_abs: if a.is_empty() {
+            0.0
+        } else {
+            sum / a.len() as f64
+        },
         len: (a.len(), b.len()),
     }
 }
@@ -172,7 +176,11 @@ mod tests {
     fn a_shape_change_is_not_a_small_number() {
         let a = world();
         let mut b = a.clone();
-        b.lights.push(crate::world::Light { name: "key".into(), pos: [0.0; 3], power: 1.0 });
+        b.lights.push(crate::world::Light {
+            name: "key".into(),
+            pos: [0.0; 3],
+            power: 1.0,
+        });
         assert!(!diff(&a, &b).is_within(1e9));
     }
 }

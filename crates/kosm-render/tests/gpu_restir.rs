@@ -455,8 +455,8 @@ fn concurrent_readbacks_share_the_context() {
     let handles: Vec<_> = (0..8u32)
         .map(|i| {
             std::thread::spawn(move || {
-                let pipeline = RayTracePipeline::new(ctx, &AnalyticGeometry::module())
-                    .expect("pipeline");
+                let pipeline =
+                    RayTracePipeline::new(ctx, &AnalyticGeometry::module()).expect("pipeline");
                 let room = Room::new(0.0);
                 let (w, h) = (64, 48);
                 let mut res = pipeline.resident_scene(ctx, room.scene(), w, h);

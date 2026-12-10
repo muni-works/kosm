@@ -109,7 +109,12 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn new(out_dir: impl AsRef<Path>, sim: &str, params: &[Param], seed: u64) -> anyhow::Result<Self> {
+    pub fn new(
+        out_dir: impl AsRef<Path>,
+        sim: &str,
+        params: &[Param],
+        seed: u64,
+    ) -> anyhow::Result<Self> {
         let id = RunId::of(sim, params, seed);
         let dir = out_dir.as_ref().join(id.as_str());
         std::fs::create_dir_all(&dir)?;
@@ -154,7 +159,8 @@ impl Recorder {
 
     /// One number (or anything serde can write) into `metrics.json`.
     pub fn metric(&mut self, key: &str, value: impl serde::Serialize) -> anyhow::Result<()> {
-        self.metrics.insert(key.to_owned(), serde_json::to_value(value)?);
+        self.metrics
+            .insert(key.to_owned(), serde_json::to_value(value)?);
         Ok(())
     }
 
@@ -164,7 +170,10 @@ impl Recorder {
             self.dir.join("metrics.json"),
             serde_json::to_vec_pretty(&serde_json::Value::Object(self.metrics))?,
         )?;
-        std::fs::write(self.dir.join("run.json"), serde_json::to_vec_pretty(&self.manifest)?)?;
+        std::fs::write(
+            self.dir.join("run.json"),
+            serde_json::to_vec_pretty(&self.manifest)?,
+        )?;
         println!("run    {} → {}", self.manifest.run, self.dir.display());
         Ok(self.dir)
     }

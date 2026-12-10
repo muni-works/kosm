@@ -24,13 +24,24 @@ pub const RIM_FEATHER: f64 = 0.05;
 
 #[derive(Clone)]
 pub enum Shape<S: Scalar> {
-    Sphere { centre: Vec3<S>, r: S },
+    Sphere {
+        centre: Vec3<S>,
+        r: S,
+    },
     /// Convex polyhedron: outward unit normals and offsets, `n·p ≤ d` inside.
-    Convex { planes: Vec<(Vec3<S>, S)>, centre: Vec3<S>, bound_r: S },
+    Convex {
+        planes: Vec<(Vec3<S>, S)>,
+        centre: Vec3<S>,
+        bound_r: S,
+    },
     /// The segment `a`→`b` swept by radius `r`: a cylinder between two caps.
     /// The cove's being is one of these, and a capsule is the marble grown a
     /// waist — with `a == b` it answers exactly what `Sphere` answers.
-    Capsule { a: Vec3<S>, b: Vec3<S>, r: S },
+    Capsule {
+        a: Vec3<S>,
+        b: Vec3<S>,
+        r: S,
+    },
     /// The **intersection of two spheres**: a biconvex lens, and the one in
     /// the hero's hand.
     ///
@@ -48,7 +59,12 @@ pub enum Shape<S: Scalar> {
     /// the *later* of the two spheres' entries and the exit the *earlier* of
     /// their exits, with the normal at each end belonging to whichever sphere
     /// was crossed there. Two roots or none; never four.
-    Lens { c1: Vec3<S>, c2: Vec3<S>, r1: S, r2: S },
+    Lens {
+        c1: Vec3<S>,
+        c2: Vec3<S>,
+        r1: S,
+        r2: S,
+    },
 }
 
 #[derive(Clone)]
@@ -67,8 +83,15 @@ impl<S: Scalar> Shape<S> {
         let ax = Vec3::new(cy, sy, S::ZERO);
         let ay = Vec3::new(-sy, cy, S::ZERO);
         let az = Vec3::new(S::ZERO, S::ZERO, S::ONE);
-        let planes = [ax, -ax, ay, -ay, az, -az].iter().map(|n| (*n, n.dot(&c) + h)).collect();
-        Shape::Convex { planes, centre: c, bound_r: h * S::from_f64(3f64.sqrt()) }
+        let planes = [ax, -ax, ay, -ay, az, -az]
+            .iter()
+            .map(|n| (*n, n.dot(&c) + h))
+            .collect();
+        Shape::Convex {
+            planes,
+            centre: c,
+            bound_r: h * S::from_f64(3f64.sqrt()),
+        }
     }
 
     /// A square pyramid, base edge `a`, height `hgt`, resting on its base at `(x, y)`, turned by `yaw`.
@@ -88,13 +111,19 @@ impl<S: Scalar> Shape<S> {
         }
         let centre = base + Vec3::new(S::ZERO, S::ZERO, hgt * S::from_f64(0.25));
         let bound_r = (h * h * S::TWO + hgt * hgt).sqrt();
-        Shape::Convex { planes, centre, bound_r }
+        Shape::Convex {
+            planes,
+            centre,
+            bound_r,
+        }
     }
 
     pub fn bounds(&self) -> (Vec3<S>, S) {
         match self {
             Shape::Sphere { centre, r } => (*centre, *r),
-            Shape::Convex { centre, bound_r, .. } => (*centre, *bound_r),
+            Shape::Convex {
+                centre, bound_r, ..
+            } => (*centre, *bound_r),
             Shape::Capsule { a, b, r } => ((*a + *b) * S::HALF, (*b - *a).norm() * S::HALF + *r),
             // Centred on the rim, and tight: the glass lies inside the
             // cylinder of the rim's own radius capped by the two caps'
@@ -159,12 +188,18 @@ impl<S: Scalar> Shape<S> {
             }
             Shape::Capsule { a, b, r } => capsule_hit(*a, *b, *r, o, d, true),
             Shape::Lens { c1, c2, r1, r2 } => {
-                let (Some((a0, a1)), Some((b0, b1))) = (sphere_span(*c1, *r1, o, d), sphere_span(*c2, *r2, o, d)) else {
+                let (Some((a0, a1)), Some((b0, b1))) =
+                    (sphere_span(*c1, *r1, o, d), sphere_span(*c2, *r2, o, d))
+                else {
                     return None;
                 };
                 // the sphere entered last owns the entry; the one left first
                 // owns the far end of the interval
-                let (t, centre, r) = if a0.to_f64() > b0.to_f64() { (a0, *c1, *r1) } else { (b0, *c2, *r2) };
+                let (t, centre, r) = if a0.to_f64() > b0.to_f64() {
+                    (a0, *c1, *r1)
+                } else {
+                    (b0, *c2, *r2)
+                };
                 let leave = if a1.to_f64() < b1.to_f64() { a1 } else { b1 };
                 (t > S::from_f64(1e-7) && t < leave).then(|| (t, (o + d * t - centre) * r.recip()))
             }
@@ -210,7 +245,11 @@ impl<S: Scalar> Shape<S> {
                 };
                 let (t1, n1) = leave(*c1, *r1);
                 let (t2, n2) = leave(*c2, *r2);
-                Some(if t1.to_f64() < t2.to_f64() { (t1, n1) } else { (t2, n2) })
+                Some(if t1.to_f64() < t2.to_f64() {
+                    (t1, n1)
+                } else {
+                    (t2, n2)
+                })
             }
         }
     }
@@ -284,14 +323,33 @@ impl<S: Scalar> Shape<S> {
         };
         let dir = |n: Vec3<S>| Vec3::new(u.dot(&n), v.dot(&n), w.dot(&n));
         match self {
-            Shape::Sphere { centre, r } => Shape::Sphere { centre: pt(*centre), r: *r },
-            Shape::Convex { planes, centre, bound_r } => Shape::Convex {
-                planes: planes.iter().map(|(n, d)| (dir(*n), *d - n.dot(&origin))).collect(),
+            Shape::Sphere { centre, r } => Shape::Sphere {
+                centre: pt(*centre),
+                r: *r,
+            },
+            Shape::Convex {
+                planes,
+                centre,
+                bound_r,
+            } => Shape::Convex {
+                planes: planes
+                    .iter()
+                    .map(|(n, d)| (dir(*n), *d - n.dot(&origin)))
+                    .collect(),
                 centre: pt(*centre),
                 bound_r: *bound_r,
             },
-            Shape::Capsule { a, b, r } => Shape::Capsule { a: pt(*a), b: pt(*b), r: *r },
-            Shape::Lens { c1, c2, r1, r2 } => Shape::Lens { c1: pt(*c1), c2: pt(*c2), r1: *r1, r2: *r2 },
+            Shape::Capsule { a, b, r } => Shape::Capsule {
+                a: pt(*a),
+                b: pt(*b),
+                r: *r,
+            },
+            Shape::Lens { c1, c2, r1, r2 } => Shape::Lens {
+                c1: pt(*c1),
+                c2: pt(*c2),
+                r1: *r1,
+                r2: *r2,
+            },
         }
     }
 }
@@ -321,12 +379,23 @@ fn sphere_span<S: Scalar>(centre: Vec3<S>, r: S, o: Vec3<S>, d: Vec3<S>) -> Opti
 ///
 /// A segment of zero length is a sphere, and it is answered as one so that
 /// the two variants cannot drift on the degenerate case.
-fn capsule_hit<S: Scalar>(a: Vec3<S>, b: Vec3<S>, r: S, o: Vec3<S>, d: Vec3<S>, near: bool) -> Option<(S, Vec3<S>)> {
+fn capsule_hit<S: Scalar>(
+    a: Vec3<S>,
+    b: Vec3<S>,
+    r: S,
+    o: Vec3<S>,
+    d: Vec3<S>,
+    near: bool,
+) -> Option<(S, Vec3<S>)> {
     let ba = b - a;
     let baba = ba.dot(&ba);
     if baba <= S::from_f64(1e-24) {
         let sphere = Shape::Sphere { centre: a, r };
-        return if near { sphere.enter(o, d) } else { sphere.exit(o, d) };
+        return if near {
+            sphere.enter(o, d)
+        } else {
+            sphere.exit(o, d)
+        };
     }
     let eps = S::from_f64(1e-7);
     let m = o - a;
@@ -337,7 +406,9 @@ fn capsule_hit<S: Scalar>(a: Vec3<S>, b: Vec3<S>, r: S, o: Vec3<S>, d: Vec3<S>, 
         if near && t <= eps {
             return;
         }
-        let better = best.as_ref().is_none_or(|(bt, _)| if near { t < *bt } else { t > *bt });
+        let better = best
+            .as_ref()
+            .is_none_or(|(bt, _)| if near { t < *bt } else { t > *bt });
         if better {
             best = Some((t, n));
         }
@@ -353,7 +424,11 @@ fn capsule_hit<S: Scalar>(a: Vec3<S>, b: Vec3<S>, r: S, o: Vec3<S>, d: Vec3<S>, 
         let h = k1 * k1 - k2 * k0;
         if h >= S::ZERO {
             let hs = h.sqrt();
-            let t = if near { (-k1 - hs) / k2 } else { (-k1 + hs) / k2 };
+            let t = if near {
+                (-k1 - hs) / k2
+            } else {
+                (-k1 + hs) / k2
+            };
             let y = baoc + t * bard;
             if y > S::ZERO && y < baba {
                 take(t, (m + d * t - ba * (y / baba)) / r);
@@ -422,18 +497,41 @@ pub fn walk_inside<S: Scalar>(
 /// Lift an `f64` shape to `Dual<f64>` constants (the knob is seeded elsewhere).
 pub fn to_dual(shape: &Shape<f64>) -> Shape<tang::Dual<f64>> {
     use tang::Dual;
-    let v = |p: Vec3<f64>| Vec3::new(Dual::constant(p.x), Dual::constant(p.y), Dual::constant(p.z));
+    let v = |p: Vec3<f64>| {
+        Vec3::new(
+            Dual::constant(p.x),
+            Dual::constant(p.y),
+            Dual::constant(p.z),
+        )
+    };
     match shape {
-        Shape::Sphere { centre, r } => Shape::Sphere { centre: v(*centre), r: Dual::constant(*r) },
-        Shape::Convex { planes, centre, bound_r } => Shape::Convex {
-            planes: planes.iter().map(|(n, d)| (v(*n), Dual::constant(*d))).collect(),
+        Shape::Sphere { centre, r } => Shape::Sphere {
+            centre: v(*centre),
+            r: Dual::constant(*r),
+        },
+        Shape::Convex {
+            planes,
+            centre,
+            bound_r,
+        } => Shape::Convex {
+            planes: planes
+                .iter()
+                .map(|(n, d)| (v(*n), Dual::constant(*d)))
+                .collect(),
             centre: v(*centre),
             bound_r: Dual::constant(*bound_r),
         },
-        Shape::Capsule { a, b, r } => Shape::Capsule { a: v(*a), b: v(*b), r: Dual::constant(*r) },
-        Shape::Lens { c1, c2, r1, r2 } => {
-            Shape::Lens { c1: v(*c1), c2: v(*c2), r1: Dual::constant(*r1), r2: Dual::constant(*r2) }
-        }
+        Shape::Capsule { a, b, r } => Shape::Capsule {
+            a: v(*a),
+            b: v(*b),
+            r: Dual::constant(*r),
+        },
+        Shape::Lens { c1, c2, r1, r2 } => Shape::Lens {
+            c1: v(*c1),
+            c2: v(*c2),
+            r1: Dual::constant(*r1),
+            r2: Dual::constant(*r2),
+        },
     }
 }
 
@@ -442,15 +540,27 @@ mod tests {
     use super::*;
     use tang::Dual;
 
-    const A: Vec3<f64> = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
-    const B: Vec3<f64> = Vec3 { x: 0.0, y: 0.0, z: 1.0 };
+    const A: Vec3<f64> = Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    const B: Vec3<f64> = Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 1.0,
+    };
     const R: f64 = 0.35;
 
     /// Distance to the capsule's surface, the independent statement of the
     /// same solid: a hit is a zero of this, and the normal is its gradient.
     fn sdf(p: Vec3<f64>, a: Vec3<f64>, b: Vec3<f64>, r: f64) -> f64 {
         let (ba, pa) = (b - a, p - a);
-        let h = if ba.norm_sq() > 0.0 { (pa.dot(&ba) / ba.norm_sq()).clamp(0.0, 1.0) } else { 0.0 };
+        let h = if ba.norm_sq() > 0.0 {
+            (pa.dot(&ba) / ba.norm_sq()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         (pa - ba * h).norm() - r
     }
 
@@ -465,14 +575,28 @@ mod tests {
         let cap = Shape::Capsule { a: A, b: B, r: R };
         let d = Vec3::new(-1.0, 0.0, 0.0);
         // through the body, through the lower cap, through the upper cap
-        for (h, x) in [(0.5, R), (-0.2, (R * R - 0.04f64).sqrt()), (1.25, (R * R - 0.0625f64).sqrt())] {
+        for (h, x) in [
+            (0.5, R),
+            (-0.2, (R * R - 0.04f64).sqrt()),
+            (1.25, (R * R - 0.0625f64).sqrt()),
+        ] {
             let o = Vec3::new(5.0, 0.0, h);
             let (t, n) = cap.enter(o, d).expect("the ray meets the capsule");
-            assert!((t - (5.0 - x)).abs() < 1e-12, "entry at height {h}: {t} vs {}", 5.0 - x);
+            assert!(
+                (t - (5.0 - x)).abs() < 1e-12,
+                "entry at height {h}: {t} vs {}",
+                5.0 - x
+            );
             let p = o + d * t;
-            assert!(sdf(p, A, B, R).abs() < 1e-12, "the entry point is on the surface");
+            assert!(
+                sdf(p, A, B, R).abs() < 1e-12,
+                "the entry point is on the surface"
+            );
             let g = grad(p, A, B, R);
-            assert!((n - g).norm() < 1e-6, "normal at height {h}: {n:?} vs {g:?}");
+            assert!(
+                (n - g).norm() < 1e-6,
+                "normal at height {h}: {n:?} vs {g:?}"
+            );
         }
         // and misses when it passes outside the swept radius
         assert!(cap.enter(Vec3::new(5.0, 0.0, 1.4), d).is_none());
@@ -490,14 +614,20 @@ mod tests {
         ];
         for (o, dir, want) in cases {
             let (t, n) = cap.exit(o, dir).expect("a ray from inside leaves");
-            assert!((t - want).abs() < 1e-12, "exit from {o:?} along {dir:?}: {t} vs {want}");
+            assert!(
+                (t - want).abs() < 1e-12,
+                "exit from {o:?} along {dir:?}: {t} vs {want}"
+            );
             let p = o + dir * t;
             assert!(sdf(p, A, B, R).abs() < 1e-12);
             assert!((n - grad(p, A, B, R)).norm() < 1e-6, "exit normal {n:?}");
         }
         // a slant with no closed form: the exit is on the surface, and just
         // past it is outside
-        let (o, dir) = (Vec3::new(0.0, 0.0, 0.9), Vec3::new(1.0, 0.0, 1.0).normalize());
+        let (o, dir) = (
+            Vec3::new(0.0, 0.0, 0.9),
+            Vec3::new(1.0, 0.0, 1.0).normalize(),
+        );
         let (t, n) = cap.exit(o, dir).unwrap();
         assert!(sdf(o + dir * t, A, B, R).abs() < 1e-12);
         assert!(sdf(o + dir * (t + 1e-6), A, B, R) > 0.0);
@@ -508,8 +638,15 @@ mod tests {
     #[test]
     fn a_capsule_of_no_length_is_the_sphere() {
         let c = Vec3::new(0.1, -0.2, 0.4);
-        let (cap, sph) = (Shape::Capsule { a: c, b: c, r: 0.3 }, Shape::Sphere { centre: c, r: 0.3 });
-        for dir in [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.3, 0.6, -0.9).normalize(), Vec3::new(0.0, 1.0, 0.0)] {
+        let (cap, sph) = (
+            Shape::Capsule { a: c, b: c, r: 0.3 },
+            Shape::Sphere { centre: c, r: 0.3 },
+        );
+        for dir in [
+            Vec3::new(-1.0, 0.0, 0.0),
+            Vec3::new(0.3, 0.6, -0.9).normalize(),
+            Vec3::new(0.0, 1.0, 0.0),
+        ] {
             let o = c - dir * 2.0;
             match (cap.enter(o, dir), sph.enter(o, dir)) {
                 (Some((tc, nc)), Some((ts, ns))) => {
@@ -541,17 +678,37 @@ mod tests {
         let axis_at = |th: f64| Vec3::new(th.sin(), 0.0, th.cos());
         let lens = |th: f64| {
             let u = axis_at(th);
-            Shape::Lens { c1: centre - u * half, c2: centre + u * half, r1: r, r2: r }
+            Shape::Lens {
+                c1: centre - u * half,
+                c2: centre + u * half,
+                r1: r,
+                r2: r,
+            }
         };
         let lens_d = |th: f64| {
             // the axis seeded in `θ`: `d/dθ (sin θ, 0, cos θ) = (cos θ, 0, −sin θ)`
             let (s, c) = (th.sin(), th.cos());
             let u = Vec3::new(Dual::new(s, c), Dual::constant(0.0), Dual::new(c, -s));
-            let ctr = Vec3::new(Dual::constant(0.0), Dual::constant(0.0), Dual::constant(0.0));
+            let ctr = Vec3::new(
+                Dual::constant(0.0),
+                Dual::constant(0.0),
+                Dual::constant(0.0),
+            );
             let (hf, rr) = (Dual::constant(half), Dual::constant(r));
-            Shape::Lens { c1: ctr - u * hf, c2: ctr + u * hf, r1: rr, r2: rr }
+            Shape::Lens {
+                c1: ctr - u * hf,
+                c2: ctr + u * hf,
+                r1: rr,
+                r2: rr,
+            }
         };
-        let lift = |v: Vec3<f64>| Vec3::new(Dual::constant(v.x), Dual::constant(v.y), Dual::constant(v.z));
+        let lift = |v: Vec3<f64>| {
+            Vec3::new(
+                Dual::constant(v.x),
+                Dual::constant(v.y),
+                Dual::constant(v.z),
+            )
+        };
 
         let th = 0.4;
         let eps = 1e-6;
@@ -559,25 +716,66 @@ mod tests {
         for (o, d) in [
             (Vec3::new(0.0, 0.0, 3.0), Vec3::new(0.0, 0.0, -1.0)),
             (Vec3::new(0.05, 0.02, 3.0), Vec3::new(0.0, 0.0, -1.0)),
-            (Vec3::new(-0.30, 0.0, 3.0), Vec3::new(0.1, 0.0, -1.0).normalize()),
-            (Vec3::new(-0.10, 0.04, 2.0), Vec3::new(0.05, -0.02, -1.0).normalize()),
+            (
+                Vec3::new(-0.30, 0.0, 3.0),
+                Vec3::new(0.1, 0.0, -1.0).normalize(),
+            ),
+            (
+                Vec3::new(-0.10, 0.04, 2.0),
+                Vec3::new(0.05, -0.02, -1.0).normalize(),
+            ),
         ] {
-            let (t, n) = lens_d(th).enter(lift(o), lift(d)).expect("the ray meets the glass");
-            let fd = (lens(th + eps).enter(o, d).unwrap().0 - lens(th - eps).enter(o, d).unwrap().0) / (2.0 * eps);
-            assert!((t.dual - fd).abs() < 1e-5 * fd.abs().max(1.0), "entry: dual {} vs {fd}", t.dual);
+            let (t, n) = lens_d(th)
+                .enter(lift(o), lift(d))
+                .expect("the ray meets the glass");
+            let fd = (lens(th + eps).enter(o, d).unwrap().0
+                - lens(th - eps).enter(o, d).unwrap().0)
+                / (2.0 * eps);
+            assert!(
+                (t.dual - fd).abs() < 1e-5 * fd.abs().max(1.0),
+                "entry: dual {} vs {fd}",
+                t.dual
+            );
             // and the normal's, component by component
-            let (nl, nh) = (lens(th - eps).enter(o, d).unwrap().1, lens(th + eps).enter(o, d).unwrap().1);
-            for (k, (got, want)) in [(0, (n.x.dual, (nh.x - nl.x) / (2.0 * eps))), (1, (n.y.dual, (nh.y - nl.y) / (2.0 * eps))), (2, (n.z.dual, (nh.z - nl.z) / (2.0 * eps)))] {
-                assert!((got - want).abs() < 1e-5 * want.abs().max(1.0), "entry normal {k}: dual {got} vs {want}");
+            let (nl, nh) = (
+                lens(th - eps).enter(o, d).unwrap().1,
+                lens(th + eps).enter(o, d).unwrap().1,
+            );
+            for (k, (got, want)) in [
+                (0, (n.x.dual, (nh.x - nl.x) / (2.0 * eps))),
+                (1, (n.y.dual, (nh.y - nl.y) / (2.0 * eps))),
+                (2, (n.z.dual, (nh.z - nl.z) / (2.0 * eps))),
+            ] {
+                assert!(
+                    (got - want).abs() < 1e-5 * want.abs().max(1.0),
+                    "entry normal {k}: dual {got} vs {want}"
+                );
             }
             // the exit, from just inside
             let p = o + d * t.real * 1.000001;
-            let (te, ne) = lens_d(th).exit(lift(p), lift(d)).expect("a ray from inside leaves");
-            let fde = (lens(th + eps).exit(p, d).unwrap().0 - lens(th - eps).exit(p, d).unwrap().0) / (2.0 * eps);
-            assert!((te.dual - fde).abs() < 1e-4 * fde.abs().max(1.0), "exit: dual {} vs {fde}", te.dual);
-            let (el, eh) = (lens(th - eps).exit(p, d).unwrap().1, lens(th + eps).exit(p, d).unwrap().1);
-            for (k, (got, want)) in [(0, (ne.x.dual, (eh.x - el.x) / (2.0 * eps))), (1, (ne.y.dual, (eh.y - el.y) / (2.0 * eps))), (2, (ne.z.dual, (eh.z - el.z) / (2.0 * eps)))] {
-                assert!((got - want).abs() < 1e-4 * want.abs().max(1.0), "exit normal {k}: dual {got} vs {want}");
+            let (te, ne) = lens_d(th)
+                .exit(lift(p), lift(d))
+                .expect("a ray from inside leaves");
+            let fde = (lens(th + eps).exit(p, d).unwrap().0 - lens(th - eps).exit(p, d).unwrap().0)
+                / (2.0 * eps);
+            assert!(
+                (te.dual - fde).abs() < 1e-4 * fde.abs().max(1.0),
+                "exit: dual {} vs {fde}",
+                te.dual
+            );
+            let (el, eh) = (
+                lens(th - eps).exit(p, d).unwrap().1,
+                lens(th + eps).exit(p, d).unwrap().1,
+            );
+            for (k, (got, want)) in [
+                (0, (ne.x.dual, (eh.x - el.x) / (2.0 * eps))),
+                (1, (ne.y.dual, (eh.y - el.y) / (2.0 * eps))),
+                (2, (ne.z.dual, (eh.z - el.z) / (2.0 * eps))),
+            ] {
+                assert!(
+                    (got - want).abs() < 1e-4 * want.abs().max(1.0),
+                    "exit normal {k}: dual {got} vs {want}"
+                );
             }
         }
 
@@ -587,7 +785,10 @@ mod tests {
         let across = u.cross(&Vec3::y()).normalize();
         for (dir, want) in [(across, semi), (Vec3::y(), semi), (u, r - half)] {
             let (t, _) = lens(th).exit(centre, dir).unwrap();
-            assert!((t - want).abs() < 2e-3, "the glass is {t} along {dir:?}, not {want}");
+            assert!(
+                (t - want).abs() < 2e-3,
+                "the glass is {t} along {dir:?}, not {want}"
+            );
         }
     }
 
@@ -601,16 +802,32 @@ mod tests {
         // the body, where dt/dr is −1, and the cap, where it is not
         for h in [0.5, 1.25] {
             let cap = Shape::Capsule {
-                a: Vec3::new(Dual::constant(A.x), Dual::constant(A.y), Dual::constant(A.z)),
-                b: Vec3::new(Dual::constant(B.x), Dual::constant(B.y), Dual::constant(B.z)),
+                a: Vec3::new(
+                    Dual::constant(A.x),
+                    Dual::constant(A.y),
+                    Dual::constant(A.z),
+                ),
+                b: Vec3::new(
+                    Dual::constant(B.x),
+                    Dual::constant(B.y),
+                    Dual::constant(B.z),
+                ),
                 r: Dual::new(R, 1.0),
             };
             let o = Vec3::new(Dual::constant(5.0), Dual::constant(0.0), Dual::constant(h));
-            let dd = Vec3::new(Dual::constant(-1.0), Dual::constant(0.0), Dual::constant(0.0));
+            let dd = Vec3::new(
+                Dual::constant(-1.0),
+                Dual::constant(0.0),
+                Dual::constant(0.0),
+            );
             let (t, _) = cap.enter(o, dd).unwrap();
             let eps = 1e-6;
             let fd = (entry(R + eps, h) - entry(R - eps, h)) / (2.0 * eps);
-            assert!((t.dual - fd).abs() < 1e-6, "at height {h}: dual {} vs fd {fd}", t.dual);
+            assert!(
+                (t.dual - fd).abs() < 1e-6,
+                "at height {h}: dual {} vs fd {fd}",
+                t.dual
+            );
         }
     }
 }

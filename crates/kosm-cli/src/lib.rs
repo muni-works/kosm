@@ -23,7 +23,11 @@ pub struct Args {
 
 impl Default for Args {
     fn default() -> Self {
-        Self { out: PathBuf::from("out"), rest: Vec::new(), view: false }
+        Self {
+            out: PathBuf::from("out"),
+            rest: Vec::new(),
+            view: false,
+        }
     }
 }
 
@@ -34,7 +38,10 @@ impl Args {
 
     /// The first positional argument the sim was given, if any.
     pub fn positional(&self) -> Option<&str> {
-        self.rest.iter().find(|a| !a.starts_with("--")).map(String::as_str)
+        self.rest
+            .iter()
+            .find(|a| !a.starts_with("--"))
+            .map(String::as_str)
     }
 
     /// The value of `--name`, if it was given.
@@ -67,7 +74,9 @@ pub fn dispatch(path: &str, rest: &[String]) -> anyhow::Result<()> {
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--out" => {
-                let dir = it.next().ok_or_else(|| anyhow::anyhow!("--out needs a directory"))?;
+                let dir = it
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("--out needs a directory"))?;
                 args.out = PathBuf::from(dir);
             }
             "--view" => args.view = true,

@@ -178,7 +178,13 @@ impl Actor {
         }
         let mut net = Mlp::new(obs_dim, hidden, act_dim, seed);
         net.scale_output(0.01);
-        Self { net, log_std, act_clamp: 0.3, obs_dim, act_dim }
+        Self {
+            net,
+            log_std,
+            act_clamp: 0.3,
+            obs_dim,
+            act_dim,
+        }
     }
 
     pub fn obs_dim(&self) -> usize {
@@ -443,7 +449,11 @@ fn rollout<E: Env + ?Sized>(
     last_critic_in.resize(actor.obs_dim, 0.0);
     last_critic_in.extend(privileged_or_zeros(env, priv_dim));
 
-    Episode { samples, terminated, last_critic_in }
+    Episode {
+        samples,
+        terminated,
+        last_critic_in,
+    }
 }
 
 fn privileged_or_zeros<E: Env + ?Sized>(env: &E, priv_dim: usize) -> Vec<f64> {
@@ -596,7 +606,10 @@ pub fn process_iteration(
     // A non-finite reward means the plant or the value target has diverged.
     // One ipse GPU run reached NaN at iteration 150 and spent 700 more
     // producing it; the loop reports and stops instead now.
-    if let Some(bad) = all.iter().position(|s| !s.reward.is_finite() || !s.logp.is_finite()) {
+    if let Some(bad) = all
+        .iter()
+        .position(|s| !s.reward.is_finite() || !s.logp.is_finite())
+    {
         eprintln!(
             "non-finite sample {bad} (reward {:.3e}, logp {:.3e}) — stopping",
             all[bad].reward, all[bad].logp
@@ -606,8 +619,7 @@ pub fn process_iteration(
 
     // Advantage normalization, batch-wide.
     let mean_adv = all.iter().map(|s| s.adv).sum::<f64>() / all.len() as f64;
-    let var_adv =
-        all.iter().map(|s| (s.adv - mean_adv).powi(2)).sum::<f64>() / all.len() as f64;
+    let var_adv = all.iter().map(|s| (s.adv - mean_adv).powi(2)).sum::<f64>() / all.len() as f64;
     let std_adv = var_adv.sqrt().max(1e-8);
     for s in &mut all {
         s.adv = (s.adv - mean_adv) / std_adv;
@@ -671,8 +683,7 @@ pub fn process_iteration(
                 for d in 0..act_dim {
                     let m = mean.data()[row * act_dim + d];
                     let z = (s.act[d] - m) / std[d];
-                    logp +=
-                        -0.5 * z * z - std[d].ln() - 0.5 * (2.0 * std::f64::consts::PI).ln();
+                    logp += -0.5 * z * z - std[d].ln() - 0.5 * (2.0 * std::f64::consts::PI).ln();
                 }
                 let log_ratio = logp - s.logp;
                 let ratio = log_ratio.exp();

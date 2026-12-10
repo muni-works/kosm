@@ -68,11 +68,21 @@ impl Material {
 
 /// Printed PLA — the track. Defaults; the level can override them with
 /// `track_density`, `track_e`, `track_nu`, `track_loss` `defparam`s.
-pub const PLA: Material = Material { rho: 1240.0, e: 3.5e9, nu: 0.36, loss: 0.03 };
+pub const PLA: Material = Material {
+    rho: 1240.0,
+    e: 3.5e9,
+    nu: 0.36,
+    loss: 0.03,
+};
 
 /// Soda-lime glass — the marble. Overridable as `marble_density`, `marble_e`,
 /// `marble_nu`, `marble_loss`.
-pub const GLASS: Material = Material { rho: 2500.0, e: 70e9, nu: 0.23, loss: 0.001 };
+pub const GLASS: Material = Material {
+    rho: 2500.0,
+    e: 70e9,
+    nu: 0.23,
+    loss: 0.001,
+};
 
 /// Audible band; modes outside it are computed and reported but not rendered.
 const AUDIBLE: (f64, f64) = (20.0, 18_000.0);
@@ -125,13 +135,22 @@ impl Bank {
     }
     /// Only the modes that will actually be rendered.
     fn audible(&self) -> impl Iterator<Item = &Mode> {
-        self.modes.iter().filter(|m| m.hz > AUDIBLE.0 && m.hz < AUDIBLE.1 && m.hz.is_finite())
+        self.modes
+            .iter()
+            .filter(|m| m.hz > AUDIBLE.0 && m.hz < AUDIBLE.1 && m.hz.is_finite())
     }
 }
 
 /// Free-free bending modes of a bar of `len` × `thk` (m), from
 /// `vcad-kernel-acoustics`' Hermite-beam FEM, tagged with `axis`.
-pub fn bar_modes(len: f64, wid: f64, thk: f64, mat: Material, count: usize, axis: usize) -> Vec<Mode> {
+pub fn bar_modes(
+    len: f64,
+    wid: f64,
+    thk: f64,
+    mat: Material,
+    count: usize,
+    axis: usize,
+) -> Vec<Mode> {
     let bar = BarSpec {
         length_mm: len * 1e3,
         width_mm: wid * 1e3,
@@ -146,7 +165,13 @@ pub fn bar_modes(len: f64, wid: f64, thk: f64, mat: Material, count: usize, axis
     let q = mat.q();
     hz.iter()
         .zip(betas)
-        .map(|(&hz, beta_l)| Mode { hz, decay: std::f64::consts::PI * hz / q, beta_l, axis, rad: 1.0 })
+        .map(|(&hz, beta_l)| Mode {
+            hz,
+            decay: std::f64::consts::PI * hz / q,
+            beta_l,
+            axis,
+            rad: 1.0,
+        })
         .collect()
 }
 
@@ -171,7 +196,11 @@ pub fn sphere_radial_hz(radius: f64, mat: Material, count: usize) -> Vec<f64> {
             let (mut a, mut b) = (x - step, x);
             for _ in 0..80 {
                 let m = 0.5 * (a + b);
-                if root_eq(a) * root_eq(m) <= 0.0 { b = m } else { a = m }
+                if root_eq(a) * root_eq(m) <= 0.0 {
+                    b = m
+                } else {
+                    a = m
+                }
             }
             out.push(0.5 * (a + b) * mat.c_long() / (2.0 * std::f64::consts::PI * radius));
         }
@@ -186,11 +215,20 @@ pub fn marble_bank(radius: f64, mat: Material) -> Bank {
     let q = mat.q();
     let modes = sphere_radial_hz(radius, mat, 6)
         .into_iter()
-        .map(|hz| Mode { hz, decay: std::f64::consts::PI * hz / q, beta_l: 4.730, axis: 0, rad: 1.0 })
+        .map(|hz| Mode {
+            hz,
+            decay: std::f64::consts::PI * hz / q,
+            beta_l: 4.730,
+            axis: 0,
+            rad: 1.0,
+        })
         .collect();
-    Bank { name: "marble (glass sphere, Lamb radial)", modes, level: 1.0 }
+    Bank {
+        name: "marble (glass sphere, Lamb radial)",
+        modes,
+        level: 1.0,
+    }
 }
-
 
 // ---- radiation ---------------------------------------------------------------
 
@@ -226,7 +264,11 @@ pub fn radiation_efficiency(hz: f64, area: f64, thickness: f64, mat: Material) -
     }
     let a = (area / std::f64::consts::PI).sqrt();
     let ka = 2.0 * std::f64::consts::PI * hz / C_AIR * a;
-    let piston = if ka < 1e-6 { 0.0 } else { (1.0 - bessel_j1(2.0 * ka) / ka).clamp(0.0, 1.0) };
+    let piston = if ka < 1e-6 {
+        0.0
+    } else {
+        (1.0 - bessel_j1(2.0 * ka) / ka).clamp(0.0, 1.0)
+    };
     let c_l = (mat.e / (mat.rho * (1.0 - mat.nu * mat.nu))).sqrt();
     let f_c = C_AIR * C_AIR / (1.8 * c_l * thickness);
     (piston * (hz / f_c).min(1.0)).clamp(1e-4, 1.0)
@@ -281,8 +323,12 @@ impl TrackSpec {
         let mut modes = bar_modes(lx, ly, t, self.track_mat, 6, 0);
         modes.extend(bar_modes(ly, lx, t, self.track_mat, 6, 1));
         modes.sort_by(|a, b| a.hz.total_cmp(&b.hz));
-        Bank { name: "plate (PLA, free-free bar on both axes)", modes, level: 1.0 }
-            .radiating(lx * ly, t, self.track_mat)
+        Bank {
+            name: "plate (PLA, free-free bar on both axes)",
+            modes,
+            level: 1.0,
+        }
+        .radiating(lx * ly, t, self.track_mat)
     }
 
     /// A side wall: a tall thin bar standing on edge, so its bending stiffness
@@ -290,11 +336,12 @@ impl TrackSpec {
     pub fn wall_bank(&self) -> Bank {
         let [h, t] = self.wall;
         let modes = bar_modes(self.plate[0] + 2.0 * t, h, t, self.track_mat, 6, 0);
-        Bank { name: "wall (PLA)", modes, level: 0.7 }.radiating(
-            (self.plate[0] + 2.0 * t) * h,
-            t,
-            self.track_mat,
-        )
+        Bank {
+            name: "wall (PLA)",
+            modes,
+            level: 0.7,
+        }
+        .radiating((self.plate[0] + 2.0 * t) * h, t, self.track_mat)
     }
 
     /// The cup: the kept arc of the ring, unrolled into a bar of that arc
@@ -304,7 +351,12 @@ impl TrackSpec {
         let [_, r, w, h] = self.cup;
         let arc = 2.0 * std::f64::consts::PI * (r + 0.5 * w) * (11.0 / 16.0);
         let modes = bar_modes(arc, h, w, self.track_mat, 6, 0);
-        Bank { name: "cup (PLA arc)", modes, level: 1.3 }.radiating(arc * h, w, self.track_mat)
+        Bank {
+            name: "cup (PLA arc)",
+            modes,
+            level: 1.3,
+        }
+        .radiating(arc * h, w, self.track_mat)
     }
 
     /// Hertzian contact duration (s) for the marble striking the track at
@@ -446,10 +498,17 @@ fn roll_into(out: &mut [f64], bank: &Bank, rolls: &[Roll], asperity: f64, gain: 
         }
         let kb = kb.min(n);
         for k in ka..kb {
-            let f = if kb > ka { (k - ka) as f64 / (kb - ka) as f64 } else { 0.0 };
+            let f = if kb > ka {
+                (k - ka) as f64 / (kb - ka) as f64
+            } else {
+                0.0
+            };
             speed[k] = a.speed + f * (b.speed - a.speed);
             load[k] = a.normal + f * (b.normal - a.normal);
-            uv[k] = [a.uv[0] + f * (b.uv[0] - a.uv[0]), a.uv[1] + f * (b.uv[1] - a.uv[1])];
+            uv[k] = [
+                a.uv[0] + f * (b.uv[0] - a.uv[0]),
+                a.uv[1] + f * (b.uv[1] - a.uv[1]),
+            ];
         }
     }
     // The roughness force: unit-variance noise through a speed-tracking
@@ -514,7 +573,10 @@ pub fn render_dry(
             .map(|(i, _)| i)
             .unwrap_or(0)
     };
-    let plate = banks.iter().find(|(p, _)| *p == Part::Plate).map(|(_, b)| b);
+    let plate = banks
+        .iter()
+        .find(|(p, _)| *p == Part::Plate)
+        .map(|(_, b)| b);
     for imp in &contacts.impacts {
         let start = (imp.t * SR) as usize;
         if start >= n {
@@ -550,9 +612,20 @@ pub const ROUGHNESS: f64 = 0.2e-3;
 /// The dry mix, mono and peak-normalized — what `out/marble.wav` was before
 /// there was a room. Kept because it is the thing the room is applied *to*,
 /// and because the modal tests want a signal without a tail on it.
-pub fn render(spec: &TrackSpec, banks: &[(Part, Bank)], contacts: &Contacts, duration: f64) -> Vec<f32> {
-    let buses =
-        render_dry(spec, banks, contacts, duration, &[[0.0, 0.0, 0.0]], ROUGHNESS);
+pub fn render(
+    spec: &TrackSpec,
+    banks: &[(Part, Bank)],
+    contacts: &Contacts,
+    duration: f64,
+) -> Vec<f32> {
+    let buses = render_dry(
+        spec,
+        banks,
+        contacts,
+        duration,
+        &[[0.0, 0.0, 0.0]],
+        ROUGHNESS,
+    );
     let peak = buses[0].iter().fold(1e-12_f64, |p, &v| p.max(v.abs()));
     let norm = 0.891 / peak;
     buses[0].iter().map(|&v| (v * norm) as f32).collect()
@@ -593,8 +666,14 @@ mod tests {
         // Euler–Bernoulli: f ∝ t/L². The FEM should reproduce that.
         let f = |l: f64, t: f64| bar_modes(l, 0.2, t, PLA, 1, 0)[0].hz;
         let base = f(0.300, 0.010);
-        assert!((f(0.300, 0.020) / base - 2.0).abs() < 1e-3, "thickness doubling should double f");
-        assert!((f(0.600, 0.010) / base - 0.25).abs() < 1e-3, "length doubling should quarter f");
+        assert!(
+            (f(0.300, 0.020) / base - 2.0).abs() < 1e-3,
+            "thickness doubling should double f"
+        );
+        assert!(
+            (f(0.600, 0.010) / base - 0.25).abs() < 1e-3,
+            "length doubling should quarter f"
+        );
     }
 
     #[test]
@@ -624,7 +703,11 @@ mod tests {
     fn the_marble_rings_ultrasonically() {
         // A 10 mm glass sphere's lowest breathing mode is ~200 kHz, not a bell.
         let hz = sphere_radial_hz(0.010, GLASS, 3);
-        assert!(hz[0] > 300e3 && hz[0] < 600e3, "sphere fundamental {} Hz", hz[0]);
+        assert!(
+            hz[0] > 300e3 && hz[0] < 600e3,
+            "sphere fundamental {} Hz",
+            hz[0]
+        );
         assert!(hz.windows(2).all(|w| w[1] > w[0]));
     }
 
@@ -634,7 +717,12 @@ mod tests {
         let plate = s.plate_bank();
         let lo = plate.modes.first().unwrap();
         let hi = plate.modes.iter().rev().find(|m| m.hz < 18_000.0).unwrap();
-        assert!(lo.rad < 0.2 * hi.rad, "low mode σ={} vs high σ={}", lo.rad, hi.rad);
+        assert!(
+            lo.rad < 0.2 * hi.rad,
+            "low mode σ={} vs high σ={}",
+            lo.rad,
+            hi.rad
+        );
         // σ is a fraction of a piston, and monotone in frequency for one panel.
         let sig = |hz| radiation_efficiency(hz, 0.06, 0.010, PLA);
         assert!((0.0..=1.0).contains(&sig(100.0)) && (0.0..=1.0).contains(&sig(10_000.0)));
@@ -655,15 +743,23 @@ mod tests {
                     normal: 0.12,
                 })
                 .collect();
-            let contacts = Contacts { impacts: Vec::new(), rolls };
-            let buses =
-                render_dry(&s, &banks, &contacts, 1.0, &[[0.0, 0.0, 0.0]], ROUGHNESS);
+            let contacts = Contacts {
+                impacts: Vec::new(),
+                rolls,
+            };
+            let buses = render_dry(&s, &banks, &contacts, 1.0, &[[0.0, 0.0, 0.0]], ROUGHNESS);
             let n = buses[0].len() as f64;
             (buses[0].iter().map(|x| x * x).sum::<f64>() / n).sqrt()
         };
         let (a, b, c) = (rms(0.1), rms(0.4), rms(1.6));
         assert!(a > 0.0, "silence");
-        assert!(b > 2.0 * a, "0.4 m/s ({b}) is not louder than 0.1 m/s ({a})");
-        assert!(c > 2.0 * b, "1.6 m/s ({c}) is not louder than 0.4 m/s ({b})");
+        assert!(
+            b > 2.0 * a,
+            "0.4 m/s ({b}) is not louder than 0.1 m/s ({a})"
+        );
+        assert!(
+            c > 2.0 * b,
+            "1.6 m/s ({c}) is not louder than 0.4 m/s ({b})"
+        );
     }
 }

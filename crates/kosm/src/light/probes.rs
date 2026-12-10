@@ -143,7 +143,12 @@ impl VolumeSpec {
             let span = (max[k] - min[k]).max(0.0);
             dims[k] = ((span / spacing).floor() as u32).saturating_add(1);
         }
-        Self { origin: min, spacing, dims, scene_per_metre: 1.0 }
+        Self {
+            origin: min,
+            spacing,
+            dims,
+            scene_per_metre: 1.0,
+        }
     }
 
     /// The same in a scene whose units are not metres.
@@ -196,7 +201,11 @@ impl ProbeVolume {
     /// An empty volume of the given shape: every probe dark, none inside.
     pub fn zeros(spec: &VolumeSpec, suns: Vec<[f64; 3]>) -> Self {
         let n = spec.count();
-        let suns = if suns.is_empty() { vec![[0.0, 0.0, 1.0]] } else { suns };
+        let suns = if suns.is_empty() {
+            vec![[0.0, 0.0, 1.0]]
+        } else {
+            suns
+        };
         Self {
             origin: spec.origin,
             spacing: spec.spacing,
@@ -215,7 +224,11 @@ impl ProbeVolume {
 
     /// The start of one probe's `SH × BANDS` block in [`Self::data`].
     pub fn index(&self, sun: usize, ix: u32, iy: u32, iz: u32) -> usize {
-        let (nx, ny, nz) = (self.dims[0] as usize, self.dims[1] as usize, self.dims[2] as usize);
+        let (nx, ny, nz) = (
+            self.dims[0] as usize,
+            self.dims[1] as usize,
+            self.dims[2] as usize,
+        );
         let (ix, iy, iz) = (ix as usize, iy as usize, iz as usize);
         (((sun * nz + iz) * ny + iy) * nx + ix) * SH * BANDS
     }
@@ -230,7 +243,9 @@ impl ProbeVolume {
     /// Whether that probe sits inside a solid.
     pub fn is_inside(&self, ix: u32, iy: u32, iz: u32) -> bool {
         let i = self.probe_index(ix, iy, iz);
-        self.inside.get(i / 32).is_some_and(|w| w >> (i % 32) & 1 == 1)
+        self.inside
+            .get(i / 32)
+            .is_some_and(|w| w >> (i % 32) & 1 == 1)
     }
 
     /// Mark a probe as inside a solid.
@@ -448,7 +463,11 @@ impl ProbeVolume {
         let mut f = std::io::BufReader::new(std::fs::File::open(path)?);
         let mut magic = [0u8; 4];
         f.read_exact(&mut magic)?;
-        anyhow::ensure!(&magic == b"KPRB", "{} is not a probe volume", path.display());
+        anyhow::ensure!(
+            &magic == b"KPRB",
+            "{} is not a probe volume",
+            path.display()
+        );
         let u32s = |f: &mut std::io::BufReader<std::fs::File>| -> anyhow::Result<u32> {
             let mut b = [0u8; 4];
             f.read_exact(&mut b)?;
@@ -510,7 +529,15 @@ impl ProbeVolume {
             .chunks_exact(4)
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
-        Ok(Self { origin, spacing, dims, suns, data, sky, inside })
+        Ok(Self {
+            origin,
+            spacing,
+            dims,
+            suns,
+            data,
+            sky,
+            inside,
+        })
     }
 }
 
@@ -674,9 +701,17 @@ pub fn bake_with<G: RenderGeometry + Send + Sync>(
 
     // The scene's own scale, for the firefly cap: the irradiance an upward
     // face out in the open receives, sun and sky together.
-    let sky_e = std::f64::consts::PI * out.sky[0].iter().fold(0.0f32, |a, b| a.max(*b)) as f64 * 0.282_094_79;
-    let sun_e = if sky_only { 0.0 } else { base.irradiance.iter().fold(0.0f32, |a, b| a.max(*b)) as f64 };
-    let cap = spec.clamp.unwrap_or((8.0 * (sky_e + sun_e).max(1e-6)) as f32);
+    let sky_e = std::f64::consts::PI
+        * out.sky[0].iter().fold(0.0f32, |a, b| a.max(*b)) as f64
+        * 0.282_094_79;
+    let sun_e = if sky_only {
+        0.0
+    } else {
+        base.irradiance.iter().fold(0.0f32, |a, b| a.max(*b)) as f64
+    };
+    let cap = spec
+        .clamp
+        .unwrap_or((8.0 * (sky_e + sun_e).max(1e-6)) as f32);
 
     let (nx, ny) = (spec.volume.dims[0], spec.volume.dims[1]);
     let n_probes = spec.volume.count();
@@ -715,8 +750,13 @@ pub fn bake_with<G: RenderGeometry + Send + Sync>(
     let total = n_probes * suns.len();
     let block = SH * BANDS;
     for (si, s) in suns.iter().enumerate() {
-        let sun = (!sky_only)
-            .then(|| Sun::new(RVec3::new(s[0], s[1], s[2]), base.angular_radius, base.irradiance));
+        let sun = (!sky_only).then(|| {
+            Sun::new(
+                RVec3::new(s[0], s[1], s[2]),
+                base.angular_radius,
+                base.irradiance,
+            )
+        });
         let lit = with_sun(scene, sun);
         let tracer = Tracer::new(&lit, opts);
         let mut slice: Vec<f32> = vec![0.0; n_probes * block];
@@ -797,8 +837,13 @@ fn inside_solid<G: RenderGeometry>(tracer: &Tracer<'_, G>, p: [f64; 3]) -> bool 
         let mut net = 0i32;
         let mut from = p;
         for _ in 0..MAX_HITS {
-            let ray = Ray::new(Point3::new(from[0], from[1], from[2]), RVec3::new(d[0], d[1], d[2]));
-            let Some(h) = tracer.first_hit(&ray) else { break };
+            let ray = Ray::new(
+                Point3::new(from[0], from[1], from[2]),
+                RVec3::new(d[0], d[1], d[2]),
+            );
+            let Some(h) = tracer.first_hit(&ray) else {
+                break;
+            };
             net += if h.front { -1 } else { 1 };
             // Step past the face we just crossed. The scene's own scale sets
             // the step: a millionth of the distance travelled, never zero.
@@ -848,7 +893,11 @@ fn probe_sh<G: RenderGeometry>(
             }
         }
         let ray = Ray::new(origin, RVec3::new(d[0], d[1], d[2]));
-        let rgb = tracer.radiance(ray, seed.wrapping_add(i as u64).wrapping_mul(0x2545_F491_4F6C_DD1D));
+        let rgb = tracer.radiance(
+            ray,
+            seed.wrapping_add(i as u64)
+                .wrapping_mul(0x2545_F491_4F6C_DD1D),
+        );
         let l = bands_of([rgb[0].min(cap), rgb[1].min(cap), rgb[2].min(cap)]);
         let y = sh_basis(d);
         for k in 0..SH {
@@ -906,7 +955,11 @@ fn scale(p: [f64; 3], k: f64) -> [f64; 3] {
 #[inline]
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if n > 1e-12 { [v[0] / n, v[1] / n, v[2] / n] } else { [0.0, 0.0, 1.0] }
+    if n > 1e-12 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
 }
 
 /// A `[0, 1)` draw from a seed, for the two offsets a probe needs.
@@ -993,7 +1046,10 @@ impl Lens for Probes {
                 && let Some(Geometry::Sphere { radius }) = body.geometry
             {
                 let c = xforms[i].body_to_world_point(Vec3::zeros());
-                take(crate::analytic::ball(c, radius), kosm_render::Pbr::glass(1.5168, 0.0));
+                take(
+                    crate::analytic::ball(c, radius),
+                    kosm_render::Pbr::glass(1.5168, 0.0),
+                );
             }
         }
         let centre = bounds.center();

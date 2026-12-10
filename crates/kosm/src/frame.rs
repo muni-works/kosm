@@ -18,13 +18,13 @@
 //! position comes from three dual passes over the disc's pixels only; the
 //! contact adjoint carries it back to the release point.
 
+use crate::glass::{self, Glass};
+use kosm_render::analytic::Analytic;
 use phyz_camera::CameraPose;
 use phyz_diff::FinalStateObjective;
 use phyz_math::SpatialTransformExt;
 use phyz_model::{GeomInstance, Geometry};
 use phyz_world::CameraIntrinsics;
-use kosm_render::analytic::Analytic;
-use crate::glass::{self, Glass};
 use tang::{Dual, Mat3, Scalar, Vec3};
 
 const POS: usize = 3;
@@ -72,7 +72,17 @@ fn v3<S: Scalar>(v: phyz_math::Vec3) -> Vec3<S> {
 
 fn m3<S: Scalar>(m: &phyz_math::Mat3) -> Mat3<S> {
     let f = |i: usize, j: usize| S::from_f64(m[(i, j)]);
-    Mat3::new(f(0, 0), f(0, 1), f(0, 2), f(1, 0), f(1, 1), f(1, 2), f(2, 0), f(2, 1), f(2, 2))
+    Mat3::new(
+        f(0, 0),
+        f(0, 1),
+        f(0, 2),
+        f(1, 0),
+        f(1, 1),
+        f(1, 2),
+        f(2, 0),
+        f(2, 1),
+        f(2, 2),
+    )
 }
 
 impl<S: Scalar> Scene<S> {
@@ -92,7 +102,12 @@ impl<S: Scalar> Scene<S> {
                     let center = track.body_to_world_point(g.origin.pos);
                     // origin.rot: body→shape; track.rot: world→body. world→shape = origin.rot · track.rot.
                     let rot = g.origin.rot * track.rot;
-                    Some(OBox { center: v3(center), half: v3(half_extents), rot: m3(&rot), albedo: S::from_f64(0.78) })
+                    Some(OBox {
+                        center: v3(center),
+                        half: v3(half_extents),
+                        rot: m3(&rot),
+                        albedo: S::from_f64(0.78),
+                    })
                 }
                 _ => None,
             })
@@ -116,8 +131,14 @@ impl<S: Scalar> Scene<S> {
         if self.caustics.is_empty() {
             return S::ZERO;
         }
-        let Some(xf) = &self.plate else { return S::ZERO };
-        let pl = xf.world_to_body_point(phyz_math::Vec3::new(p_world.x.to_f64(), p_world.y.to_f64(), p_world.z.to_f64()));
+        let Some(xf) = &self.plate else {
+            return S::ZERO;
+        };
+        let pl = xf.world_to_body_point(phyz_math::Vec3::new(
+            p_world.x.to_f64(),
+            p_world.y.to_f64(),
+            p_world.z.to_f64(),
+        ));
         let light_band = [4usize, 2, 0][band];
         let mut e = 0.0;
         for c in &self.caustics {
@@ -131,8 +152,14 @@ impl<S: Scalar> Scene<S> {
 
     /// Plate albedo with a 5 mm printed grid, so refraction has something to bend.
     fn plate_albedo(&self, p_world: Vec3<S>) -> S {
-        let Some(xf) = &self.plate else { return S::from_f64(0.78) };
-        let pl = xf.world_to_body_point(phyz_math::Vec3::new(p_world.x.to_f64(), p_world.y.to_f64(), p_world.z.to_f64()));
+        let Some(xf) = &self.plate else {
+            return S::from_f64(0.78);
+        };
+        let pl = xf.world_to_body_point(phyz_math::Vec3::new(
+            p_world.x.to_f64(),
+            p_world.y.to_f64(),
+            p_world.z.to_f64(),
+        ));
         let f = |v: f64| ((v / 0.005).rem_euclid(1.0) - 0.5).abs();
         let on_line = f(pl.x) > 0.44 || f(pl.y) > 0.44;
         S::from_f64(if on_line { 0.45 } else { 0.82 })
@@ -152,7 +179,9 @@ impl<S: Scalar> Scene<S> {
 
     /// Nearest hit including glass.
     fn hit_any(&self, o: Vec3<S>, d: Vec3<S>) -> Option<(S, Vec3<S>, Hit<S>)> {
-        let mut best: Option<(S, Vec3<S>, Hit<S>)> = self.hit(o, d).map(|(t, n, a, plate)| (t, n, Hit::Solid { albedo: a, plate }));
+        let mut best: Option<(S, Vec3<S>, Hit<S>)> = self
+            .hit(o, d)
+            .map(|(t, n, a, plate)| (t, n, Hit::Solid { albedo: a, plate }));
         if self.glass.is_empty() {
             if let Some(t) = sphere_hit(self.marble, self.marble_r, o, d) {
                 if best.as_ref().is_none_or(|h| t < h.0) {
@@ -175,7 +204,10 @@ impl<S: Scalar> Scene<S> {
     pub fn radiance(&self, o: Vec3<S>, d: Vec3<S>, band: usize, depth: usize) -> S {
         if let Some(l) = self.lamp_seen(o, d) {
             // the lamp itself, if nothing is in front of it
-            if self.hit_any(o, d).is_none_or(|h| h.0 > (self.lamp - o).norm()) {
+            if self
+                .hit_any(o, d)
+                .is_none_or(|h| h.0 > (self.lamp - o).norm())
+            {
                 return l;
             }
         }
@@ -193,8 +225,15 @@ impl<S: Scalar> Scene<S> {
                 let r2 = to.norm_sq();
                 let l = to / r2.sqrt();
                 let cos = n.dot(&l).max(S::ZERO);
-                let caustic = if plate { self.caustic_at(p, band) * self.lamp_power } else { S::ZERO };
-                albedo * (self.ambient + self.lamp_power * cos / r2 * self.lamp_visibility(q) + caustic)
+                let caustic = if plate {
+                    self.caustic_at(p, band) * self.lamp_power
+                } else {
+                    S::ZERO
+                };
+                albedo
+                    * (self.ambient
+                        + self.lamp_power * cos / r2 * self.lamp_visibility(q)
+                        + caustic)
             }
             Hit::Marble => {
                 let q = p + n * S::from_f64(1e-5);
@@ -202,7 +241,8 @@ impl<S: Scalar> Scene<S> {
                 let r2 = to.norm_sq();
                 let l = to / r2.sqrt();
                 let cos = n.dot(&l).max(S::ZERO);
-                S::from_f64(0.92) * (self.ambient + self.lamp_power * cos / r2 * self.lamp_visibility(q))
+                S::from_f64(0.92)
+                    * (self.ambient + self.lamp_power * cos / r2 * self.lamp_visibility(q))
             }
             Hit::Glass(i) => {
                 if depth == 0 {
@@ -218,10 +258,18 @@ impl<S: Scalar> Scene<S> {
                 let d_r = glass::reflect(d, n);
                 let reflected = self.radiance(p + n * S::from_f64(1e-6), d_r, band, depth - 1);
                 // the refracted share walks through and out
-                let transmitted = match glass::walk_inside(&g.shape, p, d_in, n_glass, S::from_f64(0.5), 4) {
-                    Some((q, d_out, tr)) => tr * self.radiance(q + d_out * S::from_f64(1e-6), d_out, band, depth - 1),
-                    None => S::ZERO,
-                };
+                let transmitted =
+                    match glass::walk_inside(&g.shape, p, d_in, n_glass, S::from_f64(0.5), 4) {
+                        Some((q, d_out, tr)) => {
+                            tr * self.radiance(
+                                q + d_out * S::from_f64(1e-6),
+                                d_out,
+                                band,
+                                depth - 1,
+                            )
+                        }
+                        None => S::ZERO,
+                    };
                 r * reflected + (S::ONE - r) * transmitted
             }
         }
@@ -230,7 +278,11 @@ impl<S: Scalar> Scene<S> {
     /// Camera RGB for a pixel: three bands through glass, one otherwise.
     pub fn rgb(&self, o: Vec3<S>, d: Vec3<S>) -> [S; 3] {
         match self.hit_any(o, d) {
-            Some((_, _, Hit::Glass(_))) => [self.radiance(o, d, 0, 4), self.radiance(o, d, 1, 4), self.radiance(o, d, 2, 4)],
+            Some((_, _, Hit::Glass(_))) => [
+                self.radiance(o, d, 0, 4),
+                self.radiance(o, d, 1, 4),
+                self.radiance(o, d, 2, 4),
+            ],
             _ => {
                 let v = self.radiance(o, d, 1, 1);
                 [v, v, v]
@@ -368,11 +420,21 @@ fn box_hit<S: Scalar>(b: &OBox<S>, o: Vec3<S>, d: Vec3<S>) -> Option<(S, Vec3<S>
 }
 
 /// Camera ray for pixel (u, v), world frame.
-pub fn primary_ray(pose: &CameraPose, intr: &CameraIntrinsics, u: f64, v: f64) -> (Vec3<f64>, Vec3<f64>) {
+pub fn primary_ray(
+    pose: &CameraPose,
+    intr: &CameraIntrinsics,
+    u: f64,
+    v: f64,
+) -> (Vec3<f64>, Vec3<f64>) {
     ray::<f64>(pose, intr, u, v)
 }
 
-fn ray<S: Scalar>(pose: &CameraPose, intr: &CameraIntrinsics, u: f64, v: f64) -> (Vec3<S>, Vec3<S>) {
+fn ray<S: Scalar>(
+    pose: &CameraPose,
+    intr: &CameraIntrinsics,
+    u: f64,
+    v: f64,
+) -> (Vec3<S>, Vec3<S>) {
     let dir_opt = phyz_math::Vec3::new((u - intr.cx) / intr.fx, (v - intr.cy) / intr.fy, 1.0);
     let dir = (pose.world_from_optical * dir_opt).normalize();
     (v3(pose.position), v3(dir))
@@ -453,7 +515,9 @@ pub fn picture(
             kosm_render::Pbr::plastic([0.42, 0.40, 0.36], 0.55, 0.0),
         ),
         kosm_render::Object::new(
-            Arc::new(kosm_render::Bvh::build(crate::analytic::ball(marble, marble_r))),
+            Arc::new(kosm_render::Bvh::build(crate::analytic::ball(
+                marble, marble_r,
+            ))),
             // The marble is glass, and it is the *same* glass `light.rs`
             // traces its caustic through: N-BK7's Sellmeier coefficients, so
             // the beauty frame and the five-band caustic tracer disperse by
@@ -486,7 +550,10 @@ pub fn beauty(
 ) -> image::RgbaImage {
     let scene = picture(track, colliders, marble, marble_r);
     let cam = camera(pose, intr);
-    let opts = kosm_render::PathTraceOptions { spp, ..Default::default() };
+    let opts = kosm_render::PathTraceOptions {
+        spp,
+        ..Default::default()
+    };
     // The bead's own caustic, shot forward. `light.rs` has traced this
     // spot since the beginning — five spectral bands from the lamp, through
     // the marble, onto the plate — but it is a bespoke tracer whose answer
@@ -542,7 +609,11 @@ pub fn target_pixels(
             let mut s = scene.clone();
             s.marble = Vec3::new(0.0, 0.0, -10.0);
             if let Some((t, _, _, true)) = s.hit(o, d) {
-                let p = track.world_to_body_point(phyz_math::Vec3::new(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t));
+                let p = track.world_to_body_point(phyz_math::Vec3::new(
+                    o.x + d.x * t,
+                    o.y + d.y * t,
+                    o.z + d.z * t,
+                ));
                 let d = (p.x - target[0]).hypot(p.y - target[1]);
                 if d <= radius {
                     px.push((u, v, (-0.5 * (d / sigma).powi(2)).exp()));
@@ -579,7 +650,11 @@ pub fn patch_visibility<S: Scalar>(scene: &Scene<S>, points: &[(Vec3<f64>, f64)]
     let mut sum = S::ZERO;
     let mut wsum = 0.0;
     for &(p, w) in points {
-        sum += scene.lamp_visibility(Vec3::new(S::from_f64(p.x), S::from_f64(p.y), S::from_f64(p.z))) * S::from_f64(w);
+        sum += scene.lamp_visibility(Vec3::new(
+            S::from_f64(p.x),
+            S::from_f64(p.y),
+            S::from_f64(p.z),
+        )) * S::from_f64(w);
         wsum += w;
     }
     sum / S::from_f64(wsum.max(1e-12))
@@ -597,7 +672,10 @@ pub fn visibility_and_grad(scene: &Scene<f64>, points: &[(Vec3<f64>, f64)]) -> (
 
 /// The shadow-pass objective: patch visibility with the marble at its final
 /// position, gradient by duals, carried to the release point by the adjoint.
-pub fn shadow_objective(scene: Scene<f64>, points: Vec<(Vec3<f64>, f64)>) -> FinalStateObjective<'static> {
+pub fn shadow_objective(
+    scene: Scene<f64>,
+    points: Vec<(Vec3<f64>, f64)>,
+) -> FinalStateObjective<'static> {
     let scene: &'static Scene<f64> = Box::leak(Box::new(scene));
     let points: &'static Vec<(Vec3<f64>, f64)> = Box::leak(Box::new(points));
     let at = move |q: &[f64]| {
@@ -605,7 +683,10 @@ pub fn shadow_objective(scene: Scene<f64>, points: Vec<(Vec3<f64>, f64)>) -> Fin
         s.marble = Vec3::new(q[POS], q[POS + 1], q[POS + 2]);
         s
     };
-    let value: &'static dyn Fn(&[f64], &[f64]) -> f64 = Box::leak(Box::new(move |q: &[f64], _: &[f64]| patch_visibility(&at(q), points)));
+    let value: &'static dyn Fn(&[f64], &[f64]) -> f64 =
+        Box::leak(Box::new(move |q: &[f64], _: &[f64]| {
+            patch_visibility(&at(q), points)
+        }));
     type GradFn = dyn Fn(&[f64], &[f64]) -> (Vec<f64>, Vec<f64>);
     let gradient: &'static GradFn = Box::leak(Box::new(move |q: &[f64], v: &[f64]| {
         let (_, g) = visibility_and_grad(&at(q), points);
@@ -618,7 +699,12 @@ pub fn shadow_objective(scene: Scene<f64>, points: Vec<(Vec3<f64>, f64)>) -> Fin
 
 /// Mean brightness over `pixels` with the marble at `c`, generic so the same
 /// evaluation yields the value (f64) or a directional derivative (Dual).
-pub fn disc_brightness<S: Scalar>(scene: &Scene<S>, pose: &CameraPose, intr: &CameraIntrinsics, pixels: &[(f64, f64, f64)]) -> S {
+pub fn disc_brightness<S: Scalar>(
+    scene: &Scene<S>,
+    pose: &CameraPose,
+    intr: &CameraIntrinsics,
+    pixels: &[(f64, f64, f64)],
+) -> S {
     let mut sum = S::ZERO;
     let mut wsum = 0.0;
     for &(u, v, w) in pixels {
@@ -631,10 +717,26 @@ pub fn disc_brightness<S: Scalar>(scene: &Scene<S>, pose: &CameraPose, intr: &Ca
 
 /// Scene with a Dual marble position seeded along world axis `k`.
 fn seeded(scene: &Scene<f64>, k: usize) -> Scene<Dual<f64>> {
-    let lift = |v: Vec3<f64>| Vec3::new(Dual::constant(v.x), Dual::constant(v.y), Dual::constant(v.z));
+    let lift = |v: Vec3<f64>| {
+        Vec3::new(
+            Dual::constant(v.x),
+            Dual::constant(v.y),
+            Dual::constant(v.z),
+        )
+    };
     let liftm = |m: &Mat3<f64>| {
         let f = |i: usize, j: usize| Dual::constant(m[(i, j)]);
-        Mat3::new(f(0, 0), f(0, 1), f(0, 2), f(1, 0), f(1, 1), f(1, 2), f(2, 0), f(2, 1), f(2, 2))
+        Mat3::new(
+            f(0, 0),
+            f(0, 1),
+            f(0, 2),
+            f(1, 0),
+            f(1, 1),
+            f(1, 2),
+            f(2, 0),
+            f(2, 1),
+            f(2, 2),
+        )
     };
     let mut marble = lift(scene.marble);
     let arr = [&mut marble.x, &mut marble.y, &mut marble.z];
@@ -643,7 +745,12 @@ fn seeded(scene: &Scene<f64>, k: usize) -> Scene<Dual<f64>> {
         boxes: scene
             .boxes
             .iter()
-            .map(|b| OBox { center: lift(b.center), half: lift(b.half), rot: liftm(&b.rot), albedo: Dual::constant(b.albedo) })
+            .map(|b| OBox {
+                center: lift(b.center),
+                half: lift(b.half),
+                rot: liftm(&b.rot),
+                albedo: Dual::constant(b.albedo),
+            })
             .collect(),
         marble,
         marble_r: Dual::constant(scene.marble_r),
@@ -651,7 +758,14 @@ fn seeded(scene: &Scene<f64>, k: usize) -> Scene<Dual<f64>> {
         lamp_r: Dual::constant(scene.lamp_r),
         lamp_power: Dual::constant(scene.lamp_power),
         ambient: Dual::constant(scene.ambient),
-        glass: scene.glass.iter().map(|g| Glass { shape: glass::to_dual(&g.shape), nd: Dual::constant(g.nd) }).collect(),
+        glass: scene
+            .glass
+            .iter()
+            .map(|g| Glass {
+                shape: glass::to_dual(&g.shape),
+                nd: Dual::constant(g.nd),
+            })
+            .collect(),
         plate: scene.plate,
         caustics: scene.caustics.clone(),
     }
@@ -691,7 +805,9 @@ pub fn objective(
         s
     };
     let value: &'static dyn Fn(&[f64], &[f64]) -> f64 =
-        Box::leak(Box::new(move |q: &[f64], _: &[f64]| scale * disc_brightness(&at(q), pose, intr, pixels)));
+        Box::leak(Box::new(move |q: &[f64], _: &[f64]| {
+            scale * disc_brightness(&at(q), pose, intr, pixels)
+        }));
     type GradFn = dyn Fn(&[f64], &[f64]) -> (Vec<f64>, Vec<f64>);
     let gradient: &'static GradFn = Box::leak(Box::new(move |q: &[f64], v: &[f64]| {
         let (_, g) = brightness_and_grad(&at(q), pose, intr, pixels);
@@ -711,7 +827,12 @@ pub fn out_dir(out: &std::path::Path) -> std::path::PathBuf {
 /// Paint the marble (and only the marble) into an existing image: pixels whose
 /// primary ray hits the sphere take the caster's shading. For a scene whose
 /// backdrop is a splat rather than colliders.
-pub fn composite_marble(scene: &Scene<f64>, pose: &CameraPose, intr: &CameraIntrinsics, img: &mut image::RgbaImage) -> usize {
+pub fn composite_marble(
+    scene: &Scene<f64>,
+    pose: &CameraPose,
+    intr: &CameraIntrinsics,
+    img: &mut image::RgbaImage,
+) -> usize {
     let mut n = 0;
     for y in 0..intr.height {
         for x in 0..intr.width {

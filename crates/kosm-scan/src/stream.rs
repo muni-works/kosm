@@ -83,7 +83,11 @@ impl BrickKey {
 
     /// The low corner of the brick, in metres.
     pub fn origin(&self, span: f64) -> Vec3 {
-        Vec3::new(self.i as f64 * span, self.j as f64 * span, self.k as f64 * span)
+        Vec3::new(
+            self.i as f64 * span,
+            self.j as f64 * span,
+            self.k as f64 * span,
+        )
     }
 }
 
@@ -123,9 +127,7 @@ impl BrickMesh {
         let (lo, step) = Self::window(key, span);
         self.verts
             .iter()
-            .map(|v| {
-                lo + Vec3::new(v[0] as f64 * step, v[1] as f64 * step, v[2] as f64 * step)
-            })
+            .map(|v| lo + Vec3::new(v[0] as f64 * step, v[1] as f64 * step, v[2] as f64 * step))
             .collect()
     }
 }
@@ -320,7 +322,11 @@ pub fn encode_brick(key: BrickKey, version: u32, mesh: &BrickMesh) -> Vec<Vec<u8
     // four-byte header saying zero twice. The distinction matters because
     // `payload_len == 0` is the tombstone test on the receiving end, and a
     // tombstone that does not read as one leaves carved space on screen.
-    let payload = if mesh.tris.is_empty() { Vec::new() } else { brick_payload(mesh) };
+    let payload = if mesh.tris.is_empty() {
+        Vec::new()
+    } else {
+        brick_payload(mesh)
+    };
     let pages = payload.len().div_ceil(PAGE).max(1);
     (0..pages)
         .map(|p| {
@@ -375,7 +381,11 @@ pub fn decode_brick(bytes: &[u8]) -> Option<BrickPage> {
     }
     let i16at = |o: usize| i16::from_le_bytes([bytes[o], bytes[o + 1]]);
     let u16at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-    let key = BrickKey { i: i16at(4), j: i16at(6), k: i16at(8) };
+    let key = BrickKey {
+        i: i16at(4),
+        j: i16at(6),
+        k: i16at(8),
+    };
     let version = u32::from_le_bytes(bytes[10..14].try_into().ok()?);
     let page = u16at(14);
     let pages = u16at(16);
@@ -418,8 +428,9 @@ pub fn decode_payload(bytes: &[u8]) -> Option<BrickMesh> {
         return None;
     }
     let at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-    let verts: Vec<[u16; 3]> =
-        (0..nv).map(|n| [at(4 + n * 6), at(6 + n * 6), at(8 + n * 6)]).collect();
+    let verts: Vec<[u16; 3]> = (0..nv)
+        .map(|n| [at(4 + n * 6), at(6 + n * 6), at(8 + n * 6)])
+        .collect();
     let base = 4 + nv * 6;
     let tris: Vec<[u16; 3]> = (0..nt)
         .map(|n| [at(base + n * 6), at(base + 2 + n * 6), at(base + 4 + n * 6)])
@@ -478,7 +489,9 @@ pub fn encode_info(info: &MapInfo) -> Vec<u8> {
     out.extend_from_slice(&INFO_TAG.to_le_bytes());
     out.extend_from_slice(&(info.span as f32).to_le_bytes());
     out.extend_from_slice(&(info.cell as f32).to_le_bytes());
-    for v in [info.lo.x, info.lo.y, info.lo.z, info.hi.x, info.hi.y, info.hi.z] {
+    for v in [
+        info.lo.x, info.lo.y, info.lo.z, info.hi.x, info.hi.y, info.hi.z,
+    ] {
         out.extend_from_slice(&(v as f32).to_le_bytes());
     }
     out.extend_from_slice(&info.bricks.to_le_bytes());
@@ -560,7 +573,13 @@ impl BrickWalker {
     pub fn new(bricked: Bricked) -> BrickWalker {
         let versions = bricked.bricks.keys().map(|k| (*k, 1u32)).collect();
         let dirty = bricked.bricks.keys().copied().collect();
-        BrickWalker { bricked, versions, dirty, doomed: Vec::new(), cursor: 0 }
+        BrickWalker {
+            bricked,
+            versions,
+            dirty,
+            doomed: Vec::new(),
+            cursor: 0,
+        }
     }
 
     pub fn span(&self) -> f64 {
@@ -735,7 +754,11 @@ impl BrickAssembler {
             return Some(page.key);
         }
         let slot = self.partial.entry(page.key).or_insert_with(|| {
-            (page.version, vec![0u8; page.payload_len], vec![false; page.pages as usize])
+            (
+                page.version,
+                vec![0u8; page.payload_len],
+                vec![false; page.pages as usize],
+            )
         });
         // A newer version restarts assembly. Mixing pages from two versions
         // of a brick is the one way to build a mesh that never existed.
@@ -743,7 +766,11 @@ impl BrickAssembler {
             if page.version < slot.0 {
                 return None;
             }
-            *slot = (page.version, vec![0u8; page.payload_len], vec![false; page.pages as usize]);
+            *slot = (
+                page.version,
+                vec![0u8; page.payload_len],
+                vec![false; page.pages as usize],
+            );
         }
         if slot.1.len() != page.payload_len || page.offset + page.bytes.len() > slot.1.len() {
             return None;
@@ -1073,7 +1100,11 @@ mod tests {
         assert_eq!(b.span, span);
         // A 3.2 m square over 0.32 m bricks: 10×10 in the plane. Centroid
         // bucketing without the split would give exactly 1 or 2.
-        assert!(b.len() >= 90, "only {} bricks — the split did not run", b.len());
+        assert!(
+            b.len() >= 90,
+            "only {} bricks — the split did not run",
+            b.len()
+        );
         // Every vertex must land back within a millimetre of the plane it
         // came from, which is the property the quantization window exists to
         // provide.
@@ -1099,8 +1130,16 @@ mod tests {
             quantize(p.y - lo.y, step),
             quantize(p.z - lo.z, step),
         ];
-        let back = BrickMesh { verts: vec![q], tris: vec![] }.vertices(key, span)[0];
-        assert!((back - p).norm() < 1e-4, "round trip lost {} m", (back - p).norm());
+        let back = BrickMesh {
+            verts: vec![q],
+            tris: vec![],
+        }
+        .vertices(key, span)[0];
+        assert!(
+            (back - p).norm() < 1e-4,
+            "round trip lost {} m",
+            (back - p).norm()
+        );
     }
 
     #[test]
@@ -1110,7 +1149,11 @@ mod tests {
         let pages = encode_brick(*key, 7, mesh);
         let mut asm = BrickAssembler::default();
         for p in &pages {
-            assert!(p.len() <= BRICK_HEADER + PAGE, "page over MTU budget: {}", p.len());
+            assert!(
+                p.len() <= BRICK_HEADER + PAGE,
+                "page over MTU budget: {}",
+                p.len()
+            );
             let page = decode_brick(p).expect("decodes");
             asm.accept(&page);
         }
@@ -1157,7 +1200,10 @@ mod tests {
         for p in pages.iter().skip(1) {
             asm.accept(&decode_brick(p).unwrap());
         }
-        assert!(asm.bricks.get(&key).is_none(), "incomplete brick must not render");
+        assert!(
+            asm.bricks.get(&key).is_none(),
+            "incomplete brick must not render"
+        );
         // The walk comes round again; this time nothing is dropped.
         for p in &pages {
             asm.accept(&decode_brick(p).unwrap());
@@ -1168,8 +1214,14 @@ mod tests {
     #[test]
     fn a_stale_page_cannot_corrupt_a_newer_brick() {
         let key = BrickKey { i: 0, j: 0, k: 0 };
-        let old = BrickMesh { verts: vec![[1, 1, 1], [2, 2, 2], [3, 3, 3]], tris: vec![[0, 1, 2]] };
-        let new = BrickMesh { verts: vec![[9, 9, 9], [8, 8, 8], [7, 7, 7]], tris: vec![[0, 1, 2]] };
+        let old = BrickMesh {
+            verts: vec![[1, 1, 1], [2, 2, 2], [3, 3, 3]],
+            tris: vec![[0, 1, 2]],
+        };
+        let new = BrickMesh {
+            verts: vec![[9, 9, 9], [8, 8, 8], [7, 7, 7]],
+            tris: vec![[0, 1, 2]],
+        };
         let mut asm = BrickAssembler::default();
         for p in encode_brick(key, 5, &new) {
             asm.accept(&decode_brick(&p).unwrap());
@@ -1183,7 +1235,10 @@ mod tests {
     #[test]
     fn a_tombstone_removes_the_brick() {
         let key = BrickKey { i: 2, j: 0, k: 0 };
-        let mesh = BrickMesh { verts: vec![[1, 1, 1], [2, 2, 2], [3, 3, 3]], tris: vec![[0, 1, 2]] };
+        let mesh = BrickMesh {
+            verts: vec![[1, 1, 1], [2, 2, 2], [3, 3, 3]],
+            tris: vec![[0, 1, 2]],
+        };
         let mut asm = BrickAssembler::default();
         for p in encode_brick(key, 1, &mesh) {
             asm.accept(&decode_brick(&p).unwrap());
@@ -1194,7 +1249,10 @@ mod tests {
         let page = decode_brick(&stone[0]).unwrap();
         assert!(page.is_tombstone());
         asm.accept(&page);
-        assert!(!asm.bricks.contains_key(&key), "carved space did not disappear");
+        assert!(
+            !asm.bricks.contains_key(&key),
+            "carved space did not disappear"
+        );
     }
 
     #[test]
@@ -1207,12 +1265,20 @@ mod tests {
         for p in &first {
             asm.accept(&decode_brick(p).unwrap());
         }
-        assert_eq!(asm.bricks.len(), n, "first batch did not carry the whole map");
+        assert_eq!(
+            asm.bricks.len(),
+            n,
+            "first batch did not carry the whole map"
+        );
         // A steady walk re-sends and the assembler drops it all — the
         // property that makes no-ACK repair free in the common case.
         let again = w.next_batch(usize::MAX, 8);
         assert!(!again.is_empty());
-        assert!(again.iter().all(|p| asm.accept(&decode_brick(p).unwrap()).is_none()));
+        assert!(
+            again
+                .iter()
+                .all(|p| asm.accept(&decode_brick(p).unwrap()).is_none())
+        );
     }
 
     #[test]
@@ -1222,14 +1288,20 @@ mod tests {
         // The same surface again: nothing changed, so a zero-walk batch is
         // empty. If this ever fails, every stance sweep re-sends the room.
         w.replace(brick_trimesh(&tiles(20), 0.02));
-        assert!(w.next_batch(usize::MAX, 0).is_empty(), "an unchanged map re-sent itself");
+        assert!(
+            w.next_batch(usize::MAX, 0).is_empty(),
+            "an unchanged map re-sent itself"
+        );
         // More floor arrives. The bricks that already had their surface must
         // stay quiet — this is the property the whole brick idea is for.
         w.replace(brick_trimesh(&tiles(30), 0.02));
         let batch = w.next_batch(usize::MAX, 0);
         assert!(!batch.is_empty());
-        let touched: std::collections::BTreeSet<_> =
-            batch.iter().filter_map(|p| decode_brick(p)).map(|p| p.key).collect();
+        let touched: std::collections::BTreeSet<_> = batch
+            .iter()
+            .filter_map(|p| decode_brick(p))
+            .map(|p| p.key)
+            .collect();
         assert!(
             touched.len() < w.len(),
             "growing the map re-sent all of it: {} of {}",
@@ -1249,9 +1321,16 @@ mod tests {
         let mut w = BrickWalker::new(brick_trimesh(&slab(1.6), 0.02));
         let _ = w.next_batch(usize::MAX, 0);
         w.replace(brick_trimesh(&slab(2.4), 0.02));
-        let touched: std::collections::BTreeSet<_> =
-            w.next_batch(usize::MAX, 0).iter().filter_map(|p| decode_brick(p)).map(|p| p.key).collect();
-        assert!(touched.len() >= w.len(), "the note above is stale — the diff got smarter");
+        let touched: std::collections::BTreeSet<_> = w
+            .next_batch(usize::MAX, 0)
+            .iter()
+            .filter_map(|p| decode_brick(p))
+            .map(|p| p.key)
+            .collect();
+        assert!(
+            touched.len() >= w.len(),
+            "the note above is stale — the diff got smarter"
+        );
     }
 
     #[test]
@@ -1265,7 +1344,10 @@ mod tests {
             .filter_map(|p| decode_brick(p))
             .filter(|p| p.is_tombstone())
             .collect();
-        assert!(!stones.is_empty(), "shrinking the map left orphan bricks on screen");
+        assert!(
+            !stones.is_empty(),
+            "shrinking the map left orphan bricks on screen"
+        );
     }
 
     #[test]
@@ -1316,9 +1398,15 @@ mod tests {
         let back = decode_things(&pages[0]).expect("roster must decode");
         assert_eq!(back.len(), 2);
         assert_eq!(back[1].name, "crate");
-        assert_eq!(back[1].total, 2, "a page that does not say how many is a half-scene");
+        assert_eq!(
+            back[1].total, 2,
+            "a page that does not say how many is a half-scene"
+        );
         assert_eq!(back[0].parts[0].1, "/objects/bucket/mesh.stl");
-        assert_eq!(back[0].align_rotate, 2, "the splat would render upside down");
+        assert_eq!(
+            back[0].align_rotate, 2,
+            "the splat would render upside down"
+        );
         assert!((back[0].align_translate[2] + 1.03).abs() < 1e-5);
         assert!((back[0].pos - things[0].pos).norm() < 1e-5);
         assert!((back[0].quat[3] - things[0].quat[3]).abs() < 1e-6);
@@ -1350,7 +1438,10 @@ mod tests {
         assert_eq!(pages.len(), 1);
         let back = decode_things(&pages[0]).unwrap();
         assert_eq!(back[0].parts.len(), 7);
-        assert_eq!(back[0].parts, board.parts, "a part moved or a name was truncated");
+        assert_eq!(
+            back[0].parts, board.parts,
+            "a part moved or a name was truncated"
+        );
     }
 
     #[test]
@@ -1379,7 +1470,11 @@ mod tests {
             }
         }
         seen.sort();
-        assert_eq!(seen, (0..40).collect::<Vec<u16>>(), "a thing was lost between pages");
+        assert_eq!(
+            seen,
+            (0..40).collect::<Vec<u16>>(),
+            "a thing was lost between pages"
+        );
     }
 
     #[test]
@@ -1396,7 +1491,10 @@ mod tests {
         assert_eq!(seq, 7);
         assert_eq!(back.len(), 3);
         assert!((back[2].pos.x - 2.0).abs() < 1e-6);
-        assert_eq!(back[2].part, 4, "the part index is what makes a wheel a wheel");
+        assert_eq!(
+            back[2].part, 4,
+            "the part index is what makes a wheel a wheel"
+        );
         assert!((back[1].quat[3] - 1.0).abs() < 1e-6);
 
         // More things than a datagram holds: the packet stays valid and short.
@@ -1415,8 +1513,7 @@ mod tests {
         assert!(decode_brick(&roster).is_none());
         assert!(decode_info(&roster).is_none());
         assert!(decode_thing_poses(&roster).is_none());
-        let brick = encode_brick(BrickKey { i: 1, j: 2, k: 3 }, 1, &BrickMesh::default())
-            .remove(0);
+        let brick = encode_brick(BrickKey { i: 1, j: 2, k: 3 }, 1, &BrickMesh::default()).remove(0);
         assert!(decode_things(&brick).is_none());
         assert!(decode_thing_poses(&brick).is_none());
     }
@@ -1425,7 +1522,8 @@ mod tests {
     fn garbage_is_refused_rather_than_trusted() {
         assert!(decode_brick(&[]).is_none());
         assert!(decode_brick(&[0; 40]).is_none());
-        let mut ok = encode_brick(BrickKey { i: 0, j: 0, k: 0 }, 1, &BrickMesh::default())[0].clone();
+        let mut ok =
+            encode_brick(BrickKey { i: 0, j: 0, k: 0 }, 1, &BrickMesh::default())[0].clone();
         // A header claiming more payload than arrived.
         ok[20] = 0xFF;
         ok[21] = 0xFF;

@@ -59,7 +59,10 @@ impl Invariant {
         name: &'static str,
         check: impl Fn() -> Result<(), String> + Send + Sync + 'static,
     ) -> Self {
-        Self { name, check: Box::new(check) }
+        Self {
+            name,
+            check: Box::new(check),
+        }
     }
 }
 
@@ -100,7 +103,12 @@ pub trait Task: Sync {
     /// timestep for [`Task::horizon`] steps; a task with a different plant
     /// (the real robot, say) overrides it.
     fn rollout(&self, world: &World, policy: &dyn Policy) -> Trajectory {
-        rollout(world, &PhyzStep::new(world.model().dt), policy, self.horizon())
+        rollout(
+            world,
+            &PhyzStep::new(world.model().dt),
+            policy,
+            self.horizon(),
+        )
     }
 }
 

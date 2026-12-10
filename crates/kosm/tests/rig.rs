@@ -24,7 +24,11 @@ fn walk(speed: f64, walk_s: f64, stop_s: f64) -> Vec<(f64, Subject)> {
     for i in 0..=n {
         let t = i as f64 * DT;
         let moving = t < walk_s;
-        let v = if moving { Vec3::new(0.0, speed, 0.0) } else { Vec3::zeros() };
+        let v = if moving {
+            Vec3::new(0.0, speed, 0.0)
+        } else {
+            Vec3::zeros()
+        };
         out.push((
             t,
             Subject {
@@ -67,11 +71,20 @@ fn the_eye_lags_by_the_time_it_says_it_does() {
     }
     let lag = steady.iter().sum::<f64>() / steady.len() as f64;
     let spread = steady.iter().fold(0.0f64, |m, v| m.max((v - lag).abs()));
-    println!("lag {lag:.6} s (spread {spread:.2e}), settled to 1 mm in {:.3} s", settle.unwrap());
-    assert!((lag - 0.15).abs() < 0.15 * 0.02, "the eye lagged by {lag:.4} s, wanted 0.15");
+    println!(
+        "lag {lag:.6} s (spread {spread:.2e}), settled to 1 mm in {:.3} s",
+        settle.unwrap()
+    );
+    assert!(
+        (lag - 0.15).abs() < 0.15 * 0.02,
+        "the eye lagged by {lag:.4} s, wanted 0.15"
+    );
     assert!(spread < 1e-6, "the lag was not steady: {spread:.2e}");
     let settle = settle.expect("the eye never settled after the walk stopped");
-    assert!(settle < 0.8, "it took {settle:.3} s to settle within a millimetre");
+    assert!(
+        settle < 0.8,
+        "it took {settle:.3} s to settle within a millimetre"
+    );
 }
 
 /// The aim slides `lookahead_s × velocity` along the ground, which at a walk
@@ -98,8 +111,14 @@ fn the_aim_leads_the_walk_and_lets_go_of_it() {
             back = Some(t - 3.0);
         }
     }
-    println!("lead {steady:.4} m (wanted {want:.4}), back to 5% in {:.3} s", back.unwrap());
-    assert!((steady - want).abs() < 0.01 * want, "the aim led by {steady:.4} m");
+    println!(
+        "lead {steady:.4} m (wanted {want:.4}), back to 5% in {:.3} s",
+        back.unwrap()
+    );
+    assert!(
+        (steady - want).abs() < 0.01 * want,
+        "the aim led by {steady:.4} m"
+    );
     let back = back.expect("the aim never came back");
     assert!(back < 0.5, "the aim took {back:.3} s to come back");
 }
@@ -124,8 +143,14 @@ fn the_field_of_view_widens_with_the_walk() {
     let standing = rig.follow(&script.last().unwrap().1, DT).fov_deg;
     let want = k.fov_base_deg + k.fov_gain_deg * 1.4;
     println!("fov walking {walking:.3}°, standing {standing:.3}°, wanted {want:.3}°");
-    assert!((walking - want).abs() < 0.02, "walking at {walking}°, wanted {want}°");
-    assert!((standing - k.fov_base_deg).abs() < 1e-12, "standing at {standing}°");
+    assert!(
+        (walking - want).abs() < 0.02,
+        "walking at {walking}°, wanted {want}°"
+    );
+    assert!(
+        (standing - k.fov_base_deg).abs() < 1e-12,
+        "standing at {standing}°"
+    );
 }
 
 /// The arm and the floor, over a sweep of poses: a wall at `y = 0` with the
@@ -134,7 +159,10 @@ fn the_field_of_view_widens_with_the_walk() {
 /// the sea.
 #[test]
 fn the_eye_is_never_in_the_rock_nor_under_the_sea() {
-    let k = RigKnobs { min_z: 0.6, ..Default::default() };
+    let k = RigKnobs {
+        min_z: 0.6,
+        ..Default::default()
+    };
     let (clear, min_z) = (k.clear, k.min_z);
     // solid where y > 0
     let wall = Clearance::half_space(Vec3::new(0.0, -1.0, 0.0), 0.0);
@@ -175,8 +203,14 @@ fn the_eye_is_never_in_the_rock_nor_under_the_sea() {
         "closest the eye came to the face: {worst:.4} m (clearance {clear}); \
          least slack over what the body itself had: {slack:.4} m; lowest: {lowest:.4} m"
     );
-    assert!(worst >= clear - 1e-9, "the eye came {worst:.4} m from the face");
-    assert!(slack >= -1e-9, "the eye was {slack:.4} m nearer the face than the body");
+    assert!(
+        worst >= clear - 1e-9,
+        "the eye came {worst:.4} m from the face"
+    );
+    assert!(
+        slack >= -1e-9,
+        "the eye was {slack:.4} m nearer the face than the body"
+    );
     assert!(lowest >= min_z - 1e-9, "the eye dipped to {lowest:.4} m");
 }
 
@@ -258,7 +292,10 @@ fn the_shutter_opens_with_the_eye() {
             open = open.max(rig.shutter_passes());
         }
     }
-    println!("shutter while running: {open} passes; standing: {}", rig.shutter_passes());
+    println!(
+        "shutter while running: {open} passes; standing: {}",
+        rig.shutter_passes()
+    );
     assert!(open >= 3, "the shutter stayed at {open} passes at a run");
     assert_eq!(rig.shutter_passes(), 1, "the shutter never closed again");
 }
@@ -268,7 +305,10 @@ fn the_shutter_opens_with_the_eye() {
 #[test]
 fn the_aim_turns_to_what_the_level_wants_looked_at() {
     let aperture = Vec3::new(3.0, 6.0, 1.6);
-    let rig = Rig::default().with_interest(Interest { point: aperture, reach: 2.0 });
+    let rig = Rig::default().with_interest(Interest {
+        point: aperture,
+        reach: 2.0,
+    });
     let far = Subject::walking(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 1.4, 0.0));
     rig.follow(&far, 0.0);
     let off_axis = (rig.aim(&far) - aperture).norm();
@@ -281,7 +321,10 @@ fn the_aim_turns_to_what_the_level_wants_looked_at() {
     }
     let on = (rig.aim(&near) - aperture).norm();
     println!("aim misses the aperture by {off_axis:.2} m out on the sand, {on:.2} m at the door");
-    assert!(on < 0.2 * off_axis, "the aim never turned: {on:.2} m vs {off_axis:.2} m");
+    assert!(
+        on < 0.2 * off_axis,
+        "the aim never turned: {on:.2} m vs {off_axis:.2} m"
+    );
 }
 
 /// The exposure meter, from a frame twice as bright as the one it was keyed
@@ -328,15 +371,18 @@ fn the_meter_settles_from_a_brighter_frame() {
 /// fisheye is a different picture rather than the same one warped.
 #[test]
 fn the_default_projection_renders_the_same_bytes() {
-    use std::sync::Arc;
     use kosm_render::{
-        Bvh, Camera, Environment, Object, PathTraceOptions, Pbr, Point3, Projection, Scene, Vec3 as RVec3,
-        pathtrace, studio_rig,
+        Bvh, Camera, Environment, Object, PathTraceOptions, Pbr, Point3, Projection, Scene,
+        Vec3 as RVec3, pathtrace, studio_rig,
     };
+    use std::sync::Arc;
 
     let ball = kosm::analytic::ball(phyz_math::Vec3::new(0.0, 0.0, 0.1), 0.08);
     let scene = Scene {
-        objects: vec![Object::new(Arc::new(Bvh::build(ball)), Pbr::plastic([0.6, 0.4, 0.3], 0.4, 0.0))],
+        objects: vec![Object::new(
+            Arc::new(Bvh::build(ball)),
+            Pbr::plastic([0.6, 0.4, 0.3], 0.4, 0.0),
+        )],
         lights: studio_rig(Point3::new(0.0, 0.0, 0.1), 0.4),
         env: Environment::default(),
         ground: None,
@@ -350,12 +396,36 @@ fn the_default_projection_renders_the_same_bytes() {
         50.0,
     );
     assert_eq!(cam.projection, Projection::Rectilinear);
-    let opts = PathTraceOptions { spp: 4, seed: 0x11, ..Default::default() };
+    let opts = PathTraceOptions {
+        spp: 4,
+        seed: 0x11,
+        ..Default::default()
+    };
     let a = pathtrace::render(&scene, &cam, 64, 48, &opts);
-    let b = pathtrace::render(&scene, &cam.with_projection(Projection::Rectilinear), 64, 48, &opts);
-    assert_eq!(a.to_srgb8(0.7, false), b.to_srgb8(0.7, false), "an explicit Rectilinear moved a pixel");
-    let f = pathtrace::render(&scene, &cam.with_projection(Projection::Equidistant), 64, 48, &opts);
-    assert_ne!(a.to_srgb8(0.7, false), f.to_srgb8(0.7, false), "the fisheye traced rectilinear rays");
+    let b = pathtrace::render(
+        &scene,
+        &cam.with_projection(Projection::Rectilinear),
+        64,
+        48,
+        &opts,
+    );
+    assert_eq!(
+        a.to_srgb8(0.7, false),
+        b.to_srgb8(0.7, false),
+        "an explicit Rectilinear moved a pixel"
+    );
+    let f = pathtrace::render(
+        &scene,
+        &cam.with_projection(Projection::Equidistant),
+        64,
+        48,
+        &opts,
+    );
+    assert_ne!(
+        a.to_srgb8(0.7, false),
+        f.to_srgb8(0.7, false),
+        "the fisheye traced rectilinear rays"
+    );
 }
 
 /// The cove's `cam_*` knobs, read straight off a level's parameters — the
@@ -372,7 +442,9 @@ fn the_coves_knobs_are_the_rigs_knobs() {
         "cam_sea_clear_mm" => 400.0,
         _ => d,
     };
-    let k = RigKnobs::from_params(params).in_millimetres().with_water(0.0);
+    let k = RigKnobs::from_params(params)
+        .in_millimetres()
+        .with_water(0.0);
     assert_eq!((k.back, k.up, k.side, k.ahead), (3.0, 1.5, 2.0, 3.5));
     assert_eq!(k.clear, 0.5);
     assert_eq!(k.min_z, 0.4);
@@ -385,7 +457,11 @@ fn the_coves_knobs_are_the_rigs_knobs() {
     for v in [cam.eye.x, cam.eye.y, cam.eye.z] {
         assert_eq!(v, v.round(), "the eye is at {v} mm, not on a millimetre");
     }
-    assert!(cam.eye.z > 2000.0, "the eye should be a metre and a half up: {}", cam.eye.z);
+    assert!(
+        cam.eye.z > 2000.0,
+        "the eye should be a metre and a half up: {}",
+        cam.eye.z
+    );
 }
 
 /// The arm against a real level: the cove's own baked field, swept over
@@ -406,7 +482,11 @@ fn the_coves_knobs_are_the_rigs_knobs() {
 fn the_arm_sweeps_the_cove_without_entering_it() {
     use std::sync::Arc;
     let path = std::path::Path::new("../../out/maps/cove/sdf.bin");
-    let path = if path.exists() { path } else { std::path::Path::new("out/maps/cove/sdf.bin") };
+    let path = if path.exists() {
+        path
+    } else {
+        std::path::Path::new("out/maps/cove/sdf.bin")
+    };
     let grid = Arc::new(
         kosm_scan::SdfGrid::load(path)
             .unwrap_or_else(|e| panic!("no cove bake at {}: {e}", path.display())),
@@ -474,6 +554,12 @@ fn the_arm_sweeps_the_cove_without_entering_it() {
          (tightest {tightest:.2} m of a wanted 3.41), closest the eye ever came \
          to the rock {worst:.3} m against a clearance of {clear}"
     );
-    assert!(poses > 100, "only {poses} open poses in the cove — is the bake right?");
-    assert!(shortened > 0, "the arm never shortened anywhere in the cove");
+    assert!(
+        poses > 100,
+        "only {poses} open poses in the cove — is the bake right?"
+    );
+    assert!(
+        shortened > 0,
+        "the arm never shortened anywhere in the cove"
+    );
 }

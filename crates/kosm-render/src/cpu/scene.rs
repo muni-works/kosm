@@ -499,12 +499,9 @@ impl<G: Geometry> Scene<G> {
                 let cos_light = -wi.dot(light.normal());
                 let cos_exit = wi.dot(n);
                 if cos_light > 1e-9 && cos_exit > 0.0 {
-                    let light_pdf =
-                        pick_pdf * (dist * dist / (cos_light * light.area())) as f32;
+                    let light_pdf = pick_pdf * (dist * dist / (cos_light * light.area())) as f32;
                     if light_pdf.is_finite() && light_pdf > 0.0 {
-                        if let Some(tr) =
-                            self.shadow_transmittance(accel, p + n * 1e-5, wi, dist)
-                        {
+                        if let Some(tr) = self.shadow_transmittance(accel, p + n * 1e-5, wi, dist) {
                             let f = cos_exit as f32 * inv_pi;
                             let w = power_heuristic(light_pdf, f);
                             sum = add3(
@@ -521,8 +518,7 @@ impl<G: Geometry> Scene<G> {
         if let Some((wi, li, env_pdf)) = self.env.sample(rng.f64(), rng.f64()) {
             let cos_exit = wi.dot(n);
             if env_pdf.is_finite() && env_pdf > 0.0 && max3(li) > 0.0 && cos_exit > 0.0 {
-                if let Some(tr) =
-                    self.shadow_transmittance(accel, p + n * 1e-5, wi, f64::INFINITY)
+                if let Some(tr) = self.shadow_transmittance(accel, p + n * 1e-5, wi, f64::INFINITY)
                 {
                     let f = cos_exit as f32 * inv_pi;
                     let w = power_heuristic(env_pdf, f);
@@ -536,8 +532,7 @@ impl<G: Geometry> Scene<G> {
             let (wi, li, sun_pdf) = sun.sample(rng.f64(), rng.f64());
             let cos_exit = wi.dot(n);
             if sun_pdf.is_finite() && sun_pdf > 0.0 && max3(li) > 0.0 && cos_exit > 0.0 {
-                if let Some(tr) =
-                    self.shadow_transmittance(accel, p + n * 1e-5, wi, f64::INFINITY)
+                if let Some(tr) = self.shadow_transmittance(accel, p + n * 1e-5, wi, f64::INFINITY)
                 {
                     let f = cos_exit as f32 * inv_pi;
                     let w = power_heuristic(sun_pdf, f);

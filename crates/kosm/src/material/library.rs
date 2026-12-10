@@ -139,7 +139,8 @@ const ETB: &str = "Engineering ToolBox, coefficients of friction, dry";
 const RII: &str = "refractiveindex.info, room-temperature dispersion data";
 const OPTICS4: &str = "Bass et al., Handbook of Optics vol. 4, tabulated n and k";
 const WOOD: &str = "USDA Wood Handbook, FPL-GTR-190, ch. 5";
-const LOOK: &str = "kosm's window tier: the linear RGB the old `materials` colour table gave this name";
+const LOOK: &str =
+    "kosm's window tier: the linear RGB the old `materials` colour table gave this name";
 
 fn measured(s: &str) -> Cite {
     Cite::measured(s)
@@ -155,7 +156,10 @@ struct B(Material);
 
 impl B {
     fn new(name: &str) -> Self {
-        Self(Material { name: name.to_owned(), ..Material::default() })
+        Self(Material {
+            name: name.to_owned(),
+            ..Material::default()
+        })
     }
 
     /// Density kg/m³, Young's modulus Pa, Poisson's ratio, loss factor η.
@@ -238,7 +242,11 @@ impl B {
     }
 
     fn cite(mut self, mechanics: Cite, optics: Cite, appearance: Cite) -> Self {
-        self.0.provenance = Provenance { mechanics, optics, appearance };
+        self.0.provenance = Provenance {
+            mechanics,
+            optics,
+            appearance,
+        };
         self
     }
 
@@ -1029,8 +1037,12 @@ mod tests {
     #[test]
     fn every_canonical_name_resolves_to_itself() {
         for name in names() {
-            let m = named(name).unwrap_or_else(|| panic!("`{name}` is listed but does not resolve"));
-            assert_eq!(&m.name, name, "`{name}` resolved to a different canonical name");
+            let m =
+                named(name).unwrap_or_else(|| panic!("`{name}` is listed but does not resolve"));
+            assert_eq!(
+                &m.name, name,
+                "`{name}` resolved to a different canonical name"
+            );
         }
         assert!(named("unobtainium").is_none());
     }
@@ -1090,8 +1102,17 @@ mod tests {
 
     #[test]
     fn the_metals_are_conductors_and_nothing_else_is() {
-        let metals =
-            ["brass", "bell bronze", "copper", "iron", "steel", "gold leaf", "silver", "pewter", "galvanized"];
+        let metals = [
+            "brass",
+            "bell bronze",
+            "copper",
+            "iron",
+            "steel",
+            "gold leaf",
+            "silver",
+            "pewter",
+            "galvanized",
+        ];
         for name in metals {
             assert!(
                 matches!(named(name).expect(name).optics, Optics::Conductor),
@@ -1108,16 +1129,29 @@ mod tests {
 
     #[test]
     fn the_transmitters_transmit_and_the_liquids_flow() {
-        for name in ["N-BK7", "soda-lime glass", "fused silica", "lead crystal", "water", "jelly"] {
+        for name in [
+            "N-BK7",
+            "soda-lime glass",
+            "fused silica",
+            "lead crystal",
+            "water",
+            "jelly",
+        ] {
             let m = named(name).expect(name);
             assert!(m.n_d().is_some(), "`{name}` should have an index");
             assert_eq!(m.pbr().transmission, 1.0, "`{name}` should transmit");
         }
         for name in ["water", "sea water", "soap film"] {
-            assert!(named(name).expect(name).fluid().is_liquid(), "`{name}` should flow");
+            assert!(
+                named(name).expect(name).fluid().is_liquid(),
+                "`{name}` should flow"
+            );
         }
         for name in ["granite", "steel", "oak"] {
-            assert!(!named(name).expect(name).fluid().is_liquid(), "`{name}` should not flow");
+            assert!(
+                !named(name).expect(name).fluid().is_liquid(),
+                "`{name}` should not flow"
+            );
         }
     }
 
@@ -1134,8 +1168,15 @@ mod tests {
             let json = serde_json::to_string(&m).expect(name);
             let back: Material = serde_json::from_str(&json).expect(name);
             assert_eq!(back.name, m.name);
-            assert_eq!(back.provenance, m.provenance, "`{name}` lost its provenance");
-            assert_eq!(back.optics.clone(), m.optics.clone(), "`{name}` lost its optics");
+            assert_eq!(
+                back.provenance, m.provenance,
+                "`{name}` lost its provenance"
+            );
+            assert_eq!(
+                back.optics.clone(),
+                m.optics.clone(),
+                "`{name}` lost its optics"
+            );
             let (was, now) = (m.params(), back.params());
             assert_eq!(was.len(), now.len(), "`{name}` changed shape");
             for (a, b) in was.iter().zip(&now) {

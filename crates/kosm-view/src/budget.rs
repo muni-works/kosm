@@ -291,7 +291,11 @@ impl Budget {
 
     /// The size the next pass should render at.
     pub fn size(&self) -> (u32, u32) {
-        if self.on { self.rungs[self.at] } else { self.base }
+        if self.on {
+            self.rungs[self.at]
+        } else {
+            self.base
+        }
     }
 
     /// That size as a multiple of the base, on each axis. `1.0` is nominal and
@@ -326,7 +330,12 @@ impl Budget {
     /// asked to repaint — a mask coverage, or `1.0` for a full pass — and
     /// `camera_moved` says whether the eye is where it was. Together they are
     /// the whole of "is this a still picture".
-    pub fn next(&mut self, measured_ms: f64, repainted_fraction: f32, camera_moved: bool) -> (u32, u32) {
+    pub fn next(
+        &mut self,
+        measured_ms: f64,
+        repainted_fraction: f32,
+        camera_moved: bool,
+    ) -> (u32, u32) {
         self.cost.observe(mpx(self.size()), measured_ms);
         let still = !camera_moved && repainted_fraction <= QUIET;
         self.still = still;
@@ -461,7 +470,10 @@ mod tests {
             size = b.next(cost(size), 1.0, true);
         }
         let ms = cost(b.size());
-        assert!(ms <= b.target_ms, "it settled at {ms:.1} ms, over the 40 ms target");
+        assert!(
+            ms <= b.target_ms,
+            "it settled at {ms:.1} ms, over the 40 ms target"
+        );
         // …and not needlessly small: the rung above it must genuinely not fit.
         let above = b.rungs[b.at.saturating_sub(1).max(BASE)];
         if above != b.size() {
@@ -481,8 +493,16 @@ mod tests {
         for _ in 0..20 {
             size = b.next(cost(size), 1.0, true);
         }
-        assert_eq!(b.size(), b.rungs[SCALES.len()], "a hopeless machine left the floor");
-        assert!((b.scale() - 0.25).abs() < 1e-9, "the floor is a quarter, not {:.3}", b.scale());
+        assert_eq!(
+            b.size(),
+            b.rungs[SCALES.len()],
+            "a hopeless machine left the floor"
+        );
+        assert!(
+            (b.scale() - 0.25).abs() < 1e-9,
+            "the floor is a quarter, not {:.3}",
+            b.scale()
+        );
     }
 
     #[test]
@@ -521,7 +541,10 @@ mod tests {
             size = b.next(cost(size), 0.0, false);
             lowest = lowest.min(b.scale());
         }
-        assert!(lowest >= 1.0, "a still picture fell to {lowest:.3} of the base size");
+        assert!(
+            lowest >= 1.0,
+            "a still picture fell to {lowest:.3} of the base size"
+        );
     }
 
     #[test]
@@ -534,14 +557,21 @@ mod tests {
         for _ in 0..6 {
             size = b.next(cost(size), 0.0, false);
         }
-        assert_eq!(b.size(), PRETTY, "a cheap still frame did not reach the pretty size");
+        assert_eq!(
+            b.size(),
+            PRETTY,
+            "a cheap still frame did not reach the pretty size"
+        );
         assert!(b.is_pretty());
         assert!(b.scale() > 1.0);
 
         // …and it gives the rung back the moment the player walks, because
         // pretty is a still frame's alone.
         let after = b.next(cost(b.size()), 1.0, true);
-        assert!(after.0 <= BASE_SIZE.0, "the pretty rung survived a camera move");
+        assert!(
+            after.0 <= BASE_SIZE.0,
+            "the pretty rung survived a camera move"
+        );
     }
 
     #[test]
@@ -563,7 +593,10 @@ mod tests {
                 changes += 1;
             }
         }
-        assert_eq!(changes, 0, "the still picture changed size {changes} times on the ceiling");
+        assert_eq!(
+            changes, 0,
+            "the still picture changed size {changes} times on the ceiling"
+        );
     }
 
     #[test]
@@ -575,7 +608,11 @@ mod tests {
         for _ in 0..10 {
             size = b.next(cost(size), 0.0, false);
         }
-        assert_eq!(b.size(), BASE_SIZE, "it took a pretty rung it could not pay for");
+        assert_eq!(
+            b.size(),
+            BASE_SIZE,
+            "it took a pretty rung it could not pay for"
+        );
     }
 
     #[test]
@@ -618,7 +655,10 @@ mod tests {
         // allowed to sit at the base, but never above it.
         for _ in 0..10 {
             size = b.next(cost(size), 1.0, true);
-            assert!(b.scale() <= 1.0, "a walking pass was handed the pretty rung");
+            assert!(
+                b.scale() <= 1.0,
+                "a walking pass was handed the pretty rung"
+            );
         }
         assert_eq!(size, BASE_SIZE);
     }
@@ -651,8 +691,13 @@ mod tests {
             assert_eq!(size, BASE_SIZE);
         }
         assert!((b.scale() - 1.0).abs() < 1e-9);
-        let p = b.predicted_ms().expect("`off` still measures what it was told");
-        assert!((p - cost(BASE_SIZE)).abs() < 30.0, "the model came back {p:.0} ms");
+        let p = b
+            .predicted_ms()
+            .expect("`off` still measures what it was told");
+        assert!(
+            (p - cost(BASE_SIZE)).abs() < 30.0,
+            "the model came back {p:.0} ms"
+        );
     }
 
     #[test]
@@ -676,7 +721,10 @@ mod tests {
         // Strictly descending: a rung that repeated one would make the climb
         // stutter in place.
         for w in b.rungs.windows(2) {
-            assert!(mpx(w[0]) > mpx(w[1]), "the ladder is not strictly descending: {w:?}");
+            assert!(
+                mpx(w[0]) > mpx(w[1]),
+                "the ladder is not strictly descending: {w:?}"
+            );
         }
     }
 

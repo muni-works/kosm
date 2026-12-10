@@ -29,12 +29,18 @@ impl Pose {
     }
 
     pub fn identity() -> Self {
-        Self { pos: Vec3::zeros(), rot: Mat3::identity() }
+        Self {
+            pos: Vec3::zeros(),
+            rot: Mat3::identity(),
+        }
     }
 
     /// From phyz's body frame, whose `rot` is world → body.
     pub fn from_xform(x: &SpatialTransform) -> Self {
-        Self { pos: x.pos, rot: x.rot.transpose() }
+        Self {
+            pos: x.pos,
+            rot: x.rot.transpose(),
+        }
     }
 
     /// As phyz's body frame.
@@ -44,7 +50,10 @@ impl Pose {
 
     /// `self` composed onto `parent`: this pose read in the parent's frame.
     pub fn then(self, parent: &Pose) -> Pose {
-        Pose { pos: parent.pos + parent.rot.mul_vec(self.pos), rot: parent.rot.mul_mat(&self.rot) }
+        Pose {
+            pos: parent.pos + parent.rot.mul_vec(self.pos),
+            rot: parent.rot.mul_mat(&self.rot),
+        }
     }
 }
 
@@ -58,7 +67,10 @@ pub struct Tool {
 
 impl Tool {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), grip: Pose::identity() }
+        Self {
+            name: name.into(),
+            grip: Pose::identity(),
+        }
     }
 
     pub fn with_grip(mut self, grip: Pose) -> Self {

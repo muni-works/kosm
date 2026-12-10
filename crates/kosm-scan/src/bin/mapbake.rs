@@ -90,7 +90,9 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|e| format!("--cell: {e}"))?
             }
             "--pad" => {
-                pad = value(&mut args, "--pad")?.parse().map_err(|e| format!("--pad: {e}"))?
+                pad = value(&mut args, "--pad")?
+                    .parse()
+                    .map_err(|e| format!("--pad: {e}"))?
             }
             "--up" => {
                 let v = value(&mut args, "--up")?;
@@ -112,8 +114,19 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     if inspect {
-        return Ok(Args { input, garage, out: out.unwrap_or_default(), cell, pad, y_up,
-            set_floor, splat, name, up, inspect });
+        return Ok(Args {
+            input,
+            garage,
+            out: out.unwrap_or_default(),
+            cell,
+            pad,
+            y_up,
+            set_floor,
+            splat,
+            name,
+            up,
+            inspect,
+        });
     }
     if !(cell > 0.0) {
         return Err("--cell must be positive".into());
@@ -122,8 +135,19 @@ fn parse_args() -> Result<Args, String> {
         // Splat with nothing to bake: an appearance-only map, the CLI
         // counterpart of Dojo's "Add Splat…". Same one function underneath
         // (`manifest::attach_splat`), so the two cannot drift.
-        return Ok(Args { input, garage, out: out.ok_or("--out is required")?, cell, pad,
-            y_up, set_floor, splat, name, up, inspect });
+        return Ok(Args {
+            input,
+            garage,
+            out: out.ok_or("--out is required")?,
+            cell,
+            pad,
+            y_up,
+            set_floor,
+            splat,
+            name,
+            up,
+            inspect,
+        });
     }
     if garage && input.is_some() {
         return Err("--garage builds its own scene; do not also pass a scan".into());
@@ -163,7 +187,9 @@ fn detect_floor_z(mesh: &TriMesh) -> Option<f64> {
         ];
         let cross = (b - a).cross(c - a);
         let area = 0.5 * cross.norm();
-        let Some(n) = cross.try_normalize() else { continue };
+        let Some(n) = cross.try_normalize() else {
+            continue;
+        };
         if n.z > 0.8 {
             up.push(((a.z + b.z + c.z) / 3.0, area));
         }
@@ -267,12 +293,18 @@ fn inspect(ply: &std::path::Path) -> Result<(), String> {
 
 fn run(args: Args) -> Result<(), String> {
     if args.inspect {
-        let ply = args.splat.as_ref().ok_or("--inspect needs --splat <file>")?;
+        let ply = args
+            .splat
+            .as_ref()
+            .ok_or("--inspect needs --splat <file>")?;
         return inspect(ply);
     }
     // Appearance only: no scan, no scene, just a splat becoming a place.
     if args.input.is_none() && !args.garage {
-        let splat = args.splat.as_ref().ok_or("nothing to bake and no --splat")?;
+        let splat = args
+            .splat
+            .as_ref()
+            .ok_or("nothing to bake and no --splat")?;
         let m = kosm_scan::manifest::attach_splat(&args.out, splat, args.name.as_deref(), args.up)
             .map_err(|e| e.to_string())?;
         kosm_scan::Map::load(&args.out).map_err(|e: MapError| format!("verify: {e}"))?;
@@ -359,7 +391,8 @@ fn run(args: Args) -> Result<(), String> {
         t0.elapsed().as_secs_f64(),
         (sdf.data.len() * 4) as f64 / 1e6,
     );
-    sdf.save(&args.out.join("sdf.bin")).map_err(|e| e.to_string())?;
+    sdf.save(&args.out.join("sdf.bin"))
+        .map_err(|e| e.to_string())?;
 
     // Splat: copy in and validate, or leave the layer absent.
     let splat_layer = match &args.splat {
@@ -367,7 +400,9 @@ fn run(args: Args) -> Result<(), String> {
             stl::sniff_splat_ply(src).map_err(|e| e.to_string())?;
             let dst = args.out.join("splat.ply");
             std::fs::copy(src, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-            Some(SplatLayer { path: "splat.ply".into() })
+            Some(SplatLayer {
+                path: "splat.ply".into(),
+            })
         }
         None => None,
     };
@@ -388,7 +423,11 @@ fn run(args: Args) -> Result<(), String> {
             colour: None,
         }),
         align: Some(Align {
-            rotate: if args.y_up { "y-up-to-z-up".into() } else { "none".into() },
+            rotate: if args.y_up {
+                "y-up-to-z-up".into()
+            } else {
+                "none".into()
+            },
             translate: [translate.x, translate.y, translate.z],
         }),
         provenance: Some(Provenance {

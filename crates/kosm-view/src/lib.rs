@@ -36,8 +36,8 @@ pub mod viewport;
 pub mod ride;
 
 pub use budget::Budget;
-pub use raster::{Raster, Scene as RasterScene, Settle};
 pub use frame::{Camera, read_back};
+pub use raster::{Raster, Scene as RasterScene, Settle};
 pub use temporal::{Pose, Projection, TemporalHistory, View};
 pub use viewport::{Event, Image, Key, Scene};
 
@@ -89,7 +89,11 @@ pub fn arg(key: &str) -> Option<String> {
     args.iter().enumerate().find_map(|(i, a)| {
         a.strip_prefix(&format!("--{key}="))
             .map(str::to_owned)
-            .or_else(|| (a == &format!("--{key}")).then(|| args.get(i + 1).cloned()).flatten())
+            .or_else(|| {
+                (a == &format!("--{key}"))
+                    .then(|| args.get(i + 1).cloned())
+                    .flatten()
+            })
     })
 }
 

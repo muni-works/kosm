@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use kosm_scan::manifest::{Align, CollisionLayer, MapManifest, Provenance};
-use kosm_scan::{paint, room, MapError, RoomBakeParams, RoomDerived, TriMesh, stl};
+use kosm_scan::{MapError, RoomBakeParams, RoomDerived, TriMesh, paint, room, stl};
 use phyz_math::Vec3;
 
 struct Args {
@@ -99,7 +99,9 @@ fn parse_args() -> Result<Args, String> {
         args.next().ok_or(format!("{flag} needs a value"))
     };
     let num = |args: &mut dyn Iterator<Item = String>, flag: &str| -> Result<f64, String> {
-        value(args, flag)?.parse().map_err(|e| format!("{flag}: {e}"))
+        value(args, flag)?
+            .parse()
+            .map_err(|e| format!("{flag}: {e}"))
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -246,7 +248,9 @@ fn run(args: Args) -> Result<(), String> {
             None => {
                 let journal = args.journal.clone().or_else(|| {
                     let s = args.derived.to_string_lossy();
-                    s.strip_suffix(".derived").map(PathBuf::from).filter(|p| p.is_dir())
+                    s.strip_suffix(".derived")
+                        .map(PathBuf::from)
+                        .filter(|p| p.is_dir())
                 });
                 match journal {
                     Some(j) => {
@@ -285,8 +289,16 @@ fn run(args: Args) -> Result<(), String> {
     let n = |a: f64, b: f64| ((b - a) / p.cell).ceil() as usize + 1;
     eprintln!(
         "volume [{:.2} {:.2} {:.2}] .. [{:.2} {:.2} {:.2}] m = {}x{}x{} at {} m ({:.1}M voxels)",
-        lo.x, lo.y, lo.z, hi.x, hi.y, hi.z,
-        n(lo.x, hi.x), n(lo.y, hi.y), n(lo.z, hi.z), p.cell,
+        lo.x,
+        lo.y,
+        lo.z,
+        hi.x,
+        hi.y,
+        hi.z,
+        n(lo.x, hi.x),
+        n(lo.y, hi.y),
+        n(lo.z, hi.z),
+        p.cell,
         (n(lo.x, hi.x) * n(lo.y, hi.y) * n(lo.z, hi.z)) as f64 / 1e6
     );
 
@@ -315,8 +327,14 @@ fn run(args: Args) -> Result<(), String> {
         "mesh: {} triangles, {} vertices; floor z = {}, ceiling z = {}, floor area {:.1} m²",
         tris.len(),
         welded.vertices.len(),
-        levels.floor_z.map(|z| format!("{z:+.3} m")).unwrap_or("none".into()),
-        levels.ceiling_z.map(|z| format!("{z:.2} m")).unwrap_or("none".into()),
+        levels
+            .floor_z
+            .map(|z| format!("{z:+.3} m"))
+            .unwrap_or("none".into()),
+        levels
+            .ceiling_z
+            .map(|z| format!("{z:.2} m"))
+            .unwrap_or("none".into()),
         levels.floor_area
     );
 
@@ -329,7 +347,8 @@ fn run(args: Args) -> Result<(), String> {
     let colour_file = paint_mesh(&args, &derived, &tris)?;
 
     let sdf = grid.into_sdf();
-    sdf.save(&args.out.join("sdf.bin")).map_err(|e| e.to_string())?;
+    sdf.save(&args.out.join("sdf.bin"))
+        .map_err(|e| e.to_string())?;
     eprintln!(
         "sdf: {}x{}x{} ({:.1} MB), truncation {:.3} m",
         sdf.nx,
@@ -393,11 +412,18 @@ fn run(args: Args) -> Result<(), String> {
         let c = (lo + hi) * 0.5;
         let probe = Vec3::new(c.x, c.y, fz + 0.05);
         match sdf.sample(probe) {
-            Some(d) => eprintln!("probe {:.2} {:.2} {:.2}: sdf {d:+.3} m", probe.x, probe.y, probe.z),
+            Some(d) => eprintln!(
+                "probe {:.2} {:.2} {:.2}: sdf {d:+.3} m",
+                probe.x, probe.y, probe.z
+            ),
             None => eprintln!("probe {:?} is outside the grid", probe),
         }
     }
-    eprintln!("map written to {} in {:.1} s", args.out.display(), t0.elapsed().as_secs_f64());
+    eprintln!(
+        "map written to {} in {:.1} s",
+        args.out.display(),
+        t0.elapsed().as_secs_f64()
+    );
     Ok(())
 }
 

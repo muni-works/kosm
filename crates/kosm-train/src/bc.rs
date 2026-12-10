@@ -34,7 +34,12 @@ pub struct BcFit {
 
 impl Default for BcFit {
     fn default() -> Self {
-        Self { epochs: 40, lr: 1e-3, minibatch: 512, seed: 0xBC0F }
+        Self {
+            epochs: 40,
+            lr: 1e-3,
+            minibatch: 512,
+            seed: 0xBC0F,
+        }
     }
 }
 
@@ -88,7 +93,11 @@ impl ActStats {
     }
 
     fn standardize(&self, act: &[f64], d: usize) -> f64 {
-        if self.std[d] == 0.0 { 0.0 } else { (act[d] - self.mean[d]) / self.std[d] }
+        if self.std[d] == 0.0 {
+            0.0
+        } else {
+            (act[d] - self.mean[d]) / self.std[d]
+        }
     }
 
     /// Fold `y -> mean + std * y` into the network's linear output layer, so
@@ -175,8 +184,7 @@ pub fn fit_net(net: &mut Mlp, act_dim: usize, samples: &[BcSample], fit: BcFit) 
             let mut loss = 0.0;
             for (row, &i) in chunk.iter().enumerate() {
                 for d in 0..act_dim {
-                    let err =
-                        out.data()[row * act_dim + d] - stats.standardize(&samples[i].act, d);
+                    let err = out.data()[row * act_dim + d] - stats.standardize(&samples[i].act, d);
                     // Reported in the action's units: a standardised residual
                     // on dimension `d` is worth `var[d]` of real variance.
                     loss += err * err * var[d];
@@ -208,10 +216,7 @@ mod tests {
         let samples: Vec<BcSample> = (0..1024)
             .map(|_| {
                 let o = vec![rng.normal(), rng.normal(), rng.normal()];
-                let act = vec![
-                    0.004 * o[0] - 0.002 * o[1],
-                    0.001 * o[1] + 0.003 * o[2],
-                ];
+                let act = vec![0.004 * o[0] - 0.002 * o[1], 0.001 * o[1] + 0.003 * o[2]];
                 BcSample { obs: o, act }
             })
             .collect();
@@ -220,7 +225,12 @@ mod tests {
         let losses = fit_actor(
             &mut actor,
             &samples,
-            BcFit { epochs: 300, lr: 5e-3, minibatch: 256, seed: 1 },
+            BcFit {
+                epochs: 300,
+                lr: 5e-3,
+                minibatch: 256,
+                seed: 1,
+            },
         );
         assert!(
             losses[losses.len() - 1] < losses[0] * 0.05,

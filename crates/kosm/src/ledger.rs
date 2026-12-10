@@ -52,7 +52,9 @@ impl Ledger {
     pub fn open(dir: impl AsRef<Path>) -> anyhow::Result<Self> {
         let dir = dir.as_ref();
         std::fs::create_dir_all(dir)?;
-        Ok(Self { path: dir.join("ledger.jsonl") })
+        Ok(Self {
+            path: dir.join("ledger.jsonl"),
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -61,7 +63,10 @@ impl Ledger {
 
     /// Append one entry. Never rewrites what is already there.
     pub fn append(&self, entry: &Entry) -> anyhow::Result<()> {
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         writeln!(file, "{}", serde_json::to_string(entry)?)?;
         Ok(())
     }
@@ -84,7 +89,12 @@ impl Ledger {
 
     /// The most recent score for a task, for a gate to compare against.
     pub fn last_score(&self, task: &str) -> anyhow::Result<Option<f64>> {
-        Ok(self.entries()?.into_iter().rev().find(|e| e.task == task).map(|e| e.score))
+        Ok(self
+            .entries()?
+            .into_iter()
+            .rev()
+            .find(|e| e.task == task)
+            .map(|e| e.score))
     }
 }
 
@@ -102,7 +112,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let ledger = Ledger::open(&tmp).unwrap();
         assert!(ledger.entries().unwrap().is_empty());
-        let report = check(&Drop, &Zero, &GateSpec { seed: 1, count: 2, tolerance: 0.01 });
+        let report = check(
+            &Drop,
+            &Zero,
+            &GateSpec {
+                seed: 1,
+                count: 2,
+                tolerance: 0.01,
+            },
+        );
         let id = RunId::of("drop", &[Param::new("h", 0.2)], 1);
         ledger.append(&Entry::from_gate(&id, &report)).unwrap();
         ledger.append(&Entry::from_gate(&id, &report)).unwrap();

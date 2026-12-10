@@ -78,12 +78,22 @@ impl Ripples {
     /// # Panics
     /// If the liquid has no viscosity or no surface tension.
     pub fn from_wall(hz: f64, n: u32, amp: f64, decay: f64, radius: f64, liquid: &Fluid) -> Self {
-        let sigma = liquid.surface_tension.expect("ripples need a surface tension");
+        let sigma = liquid
+            .surface_tension
+            .expect("ripples need a surface tension");
         let nu = liquid.kinematic().expect("ripples need a liquid");
         let omega = std::f64::consts::TAU * hz;
         let k = wavenumber(omega, liquid.density, sigma);
         let alpha = 2.0 * nu * k * k / group_velocity(k, liquid.density, sigma);
-        Self { radius, n, amp, omega, decay, k, alpha }
+        Self {
+            radius,
+            n,
+            amp,
+            omega,
+            decay,
+            k,
+            alpha,
+        }
     }
 
     /// Wavelength, m.
@@ -101,7 +111,11 @@ impl Ripples {
     /// Surface elevation at polar `(r, θ)`, time `t`.
     pub fn height(&self, r: f64, theta: f64, t: f64) -> f64 {
         let (env, phase) = self.radial(r);
-        self.amp * (-self.decay * t).exp() * (self.n as f64 * theta).cos() * env * (phase - self.omega * t).cos()
+        self.amp
+            * (-self.decay * t).exp()
+            * (self.n as f64 * theta).cos()
+            * env
+            * (phase - self.omega * t).cos()
     }
 
     /// `(∂η/∂x, ∂η/∂y)` at cartesian `(x, y)`, time `t`: the surface slope,
@@ -146,7 +160,11 @@ mod tests {
         // at 440 Hz a wine ripple is about a millimetre long
         let k = wavenumber(std::f64::consts::TAU * 440.0, f.density, sigma);
         let lambda = std::f64::consts::TAU / k;
-        assert!((0.8e-3..1.5e-3).contains(&lambda), "λ = {:.3} mm", lambda * 1e3);
+        assert!(
+            (0.8e-3..1.5e-3).contains(&lambda),
+            "λ = {:.3} mm",
+            lambda * 1e3
+        );
     }
 
     #[test]
@@ -165,17 +183,37 @@ mod tests {
             }
             prev = h;
         }
-        let spacing = (crossings[0] - crossings[crossings.len() - 1]) / (crossings.len() - 1) as f64;
+        let spacing =
+            (crossings[0] - crossings[crossings.len() - 1]) / (crossings.len() - 1) as f64;
         let measured = 2.0 * spacing;
-        assert!((measured - rip.wavelength()).abs() / rip.wavelength() < 0.05, "measured {measured:e} vs {:e}", rip.wavelength());
+        assert!(
+            (measured - rip.wavelength()).abs() / rip.wavelength() < 0.05,
+            "measured {measured:e} vs {:e}",
+            rip.wavelength()
+        );
     }
 
     #[test]
     fn viscosity_confines_the_ripples_to_the_rim() {
         let rip = Ripples::from_wall(440.0, 2, 1e-6, 0.0, 0.035, &wine());
         let reach = 1.0 / rip.alpha;
-        assert!((1e-3..3e-2).contains(&reach), "decay length {:.1} mm", reach * 1e3);
-        let at = |d: f64| (0..64).map(|i| rip.height(rip.radius - d, 0.0, i as f64 / 64.0 * std::f64::consts::TAU / rip.omega).abs()).fold(0.0, f64::max);
+        assert!(
+            (1e-3..3e-2).contains(&reach),
+            "decay length {:.1} mm",
+            reach * 1e3
+        );
+        let at = |d: f64| {
+            (0..64)
+                .map(|i| {
+                    rip.height(
+                        rip.radius - d,
+                        0.0,
+                        i as f64 / 64.0 * std::f64::consts::TAU / rip.omega,
+                    )
+                    .abs()
+                })
+                .fold(0.0, f64::max)
+        };
         assert!(at(3.0 * reach) < 0.1 * at(0.0));
     }
 
@@ -186,10 +224,18 @@ mod tests {
         for (x, y) in [(0.033, 0.004), (-0.02, 0.028), (0.001, -0.0345)] {
             let h = 1e-8;
             let at = |x: f64, y: f64| rip.height((x * x + y * y).sqrt(), y.atan2(x), t);
-            let fd = ((at(x + h, y) - at(x - h, y)) / (2.0 * h), (at(x, y + h) - at(x, y - h)) / (2.0 * h));
+            let fd = (
+                (at(x + h, y) - at(x - h, y)) / (2.0 * h),
+                (at(x, y + h) - at(x, y - h)) / (2.0 * h),
+            );
             let (gx, gy) = rip.slope(x, y, t);
             let scale = rip.amp * rip.k;
-            assert!((gx - fd.0).abs() < 1e-4 * scale && (gy - fd.1).abs() < 1e-4 * scale, "({x}, {y}): {:?} vs {:?}", (gx, gy), fd);
+            assert!(
+                (gx - fd.0).abs() < 1e-4 * scale && (gy - fd.1).abs() < 1e-4 * scale,
+                "({x}, {y}): {:?} vs {:?}",
+                (gx, gy),
+                fd
+            );
         }
     }
 }

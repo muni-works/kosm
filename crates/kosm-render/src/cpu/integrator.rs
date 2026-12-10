@@ -406,9 +406,8 @@ pub(crate) fn radiance<G: Geometry>(
                         // an ordinary diffuse point on the surface, so there
                         // is every reason to sample the lights from it — and
                         // with a sun disc there is no other way to find them.
-                        let direct = scene.sample_lights_at_exit(
-                            accel, exit.point, exit.normal, rng,
-                        );
+                        let direct =
+                            scene.sample_lights_at_exit(accel, exit.point, exit.normal, rng);
                         let direct = match (clamp_scale, opts.firefly_clamp) {
                             (Some(c), _) | (None, Some(c)) => {
                                 [direct[0].min(c), direct[1].min(c), direct[2].min(c)]
@@ -430,8 +429,7 @@ pub(crate) fn radiance<G: Geometry>(
                         // above used, which is the same `cos / pi` the NEE
                         // above evaluated — the two halves of one estimator.
                         specular_chain = false;
-                        prev_bsdf_pdf =
-                            c.z.max(0.0) as f32 * std::f32::consts::FRAC_1_PI;
+                        prev_bsdf_pdf = c.z.max(0.0) as f32 * std::f32::consts::FRAC_1_PI;
                         if depth >= opts.rr_start {
                             let q = max3(throughput).clamp(0.0, 0.95);
                             if (rng.f64() as f32) > q {

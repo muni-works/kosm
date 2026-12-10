@@ -77,7 +77,11 @@ fn a_moved_ball_starts_the_picture_over_and_a_still_one_does_not() {
     h.reproject(&view, &ball(0.0));
     h.accumulate(&film(1.0));
 
-    assert_eq!(h.reproject(&view, &ball(0.0001)), 1.0, "a micron is not a move");
+    assert_eq!(
+        h.reproject(&view, &ball(0.0001)),
+        1.0,
+        "a micron is not a move"
+    );
     h.accumulate(&film(1.0));
     assert_eq!(h.mean_samples(), 2.0);
 

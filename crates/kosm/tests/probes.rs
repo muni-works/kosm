@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use kosm::light::probes::{self, BakeSpec, ProbeVolume, VolumeSpec};
 use kosm::material::{self, band_to_rgb};
+use kosm_render::math::{Point3, Vec3};
 use kosm_render::pathtrace::{Environment, Object, Pbr, Scene, Sun};
 use kosm_render::{Bvh, TriMesh};
-use kosm_render::math::{Point3, Vec3};
 
 /// A closed axis-aligned box as triangles, so the inside test has a solid to
 /// find and the sun has something to be blocked by.
@@ -71,7 +71,12 @@ fn the_white_furnace_puts_pi_on_every_probe() {
             for ix in 0..v.dims[0] {
                 assert!(!v.is_inside(ix, iy, iz), "nothing to be inside of");
                 let p = v.point(ix, iy, iz);
-                for n in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.6, -0.8, 0.0]] {
+                for n in [
+                    [0.0, 0.0, 1.0],
+                    [0.0, 0.0, -1.0],
+                    [1.0, 0.0, 0.0],
+                    [0.6, -0.8, 0.0],
+                ] {
                     let e = v.sample(0.0, p, n);
                     for b in 0..probes::BANDS {
                         worst = worst.max((e[b] as f64 / pi - 1.0).abs());
@@ -80,8 +85,15 @@ fn the_white_furnace_puts_pi_on_every_probe() {
             }
         }
     }
-    assert!(worst < 0.03, "the furnace is off by {:.2} %, not the 3 % a 256-ray bake is allowed", worst * 100.0);
-    println!("furnace: worst probe is {:.2} % from pi at 256 rays", worst * 100.0);
+    assert!(
+        worst < 0.03,
+        "the furnace is off by {:.2} %, not the 3 % a 256-ray bake is allowed",
+        worst * 100.0
+    );
+    println!(
+        "furnace: worst probe is {:.2} % from pi at 256 rays",
+        worst * 100.0
+    );
 
     // The sky term is the same number by the same projection: unit radiance
     // over the whole sphere.
@@ -95,8 +107,14 @@ fn a_probe_under_an_overhang_sees_less_sun() {
     // A ground plane, a slab a metre up over the +x half, and a sun straight
     // overhead. Two probes at the same height: one under the slab, one out
     // in the open.
-    let ground = object(slab([-8.0, -8.0, -0.2], [8.0, 8.0, 0.0]), Pbr::plastic([0.5, 0.5, 0.5], 0.6, 0.0));
-    let roof = object(slab([0.5, -4.0, 1.0], [6.0, 4.0, 1.2]), Pbr::plastic([0.5, 0.5, 0.5], 0.6, 0.0));
+    let ground = object(
+        slab([-8.0, -8.0, -0.2], [8.0, 8.0, 0.0]),
+        Pbr::plastic([0.5, 0.5, 0.5], 0.6, 0.0),
+    );
+    let roof = object(
+        slab([0.5, -4.0, 1.0], [6.0, 4.0, 1.2]),
+        Pbr::plastic([0.5, 0.5, 0.5], 0.6, 0.0),
+    );
     let scene = Scene {
         objects: vec![ground, roof],
         lights: Vec::new(),
@@ -106,14 +124,25 @@ fn a_probe_under_an_overhang_sees_less_sun() {
         splats: None,
     };
     // Probes at x = -2 (open) and x = +2 (shaded), z = 0.5.
-    let volume = VolumeSpec { origin: [-2.0, 0.0, 0.5], spacing: 4.0, dims: [2, 1, 1], scene_per_metre: 1.0 };
+    let volume = VolumeSpec {
+        origin: [-2.0, 0.0, 0.5],
+        spacing: 4.0,
+        dims: [2, 1, 1],
+        scene_per_metre: 1.0,
+    };
     let v = probes::bake(&scene, &volume, &[[0.0, 0.0, 1.0]], false, 64, 11);
     let up = [0.0, 0.0, 1.0];
     let open = v.sample(0.0, [-2.0, 0.0, 0.5], up);
     let shade = v.sample(0.0, [2.0, 0.0, 0.5], up);
     let (o, s) = (open[4] as f64, shade[4] as f64);
-    assert!(o > 9.0, "the open probe should have the sun's 10 on it, not {o}");
-    assert!(s < 0.25 * o, "the shaded probe sees {s} against the open probe's {o}");
+    assert!(
+        o > 9.0,
+        "the open probe should have the sun's 10 on it, not {o}"
+    );
+    assert!(
+        s < 0.25 * o,
+        "the shaded probe sees {s} against the open probe's {o}"
+    );
     println!("overhang: {o:.3} in the open, {s:.3} under the slab");
 }
 
@@ -121,7 +150,12 @@ fn a_probe_under_an_overhang_sees_less_sun() {
 /// a seam at a cell boundary would show, little enough that a millimetre of
 /// travel cannot move the answer by 1e-3.
 fn wavy(dims: [u32; 3], spacing: f64) -> ProbeVolume {
-    let spec = VolumeSpec { origin: [0.0; 3], spacing, dims, scene_per_metre: 1.0 };
+    let spec = VolumeSpec {
+        origin: [0.0; 3],
+        spacing,
+        dims,
+        scene_per_metre: 1.0,
+    };
     let mut v = ProbeVolume::zeros(&spec, vec![[0.0, 0.0, 1.0]]);
     for iz in 0..dims[2] {
         for iy in 0..dims[1] {
@@ -129,8 +163,10 @@ fn wavy(dims: [u32; 3], spacing: f64) -> ProbeVolume {
                 let i = v.index(0, ix, iy, iz);
                 for k in 0..probes::SH {
                     for b in 0..probes::BANDS {
-                        let f = (ix as f64 * 1.7 + iy as f64 * 2.3 + iz as f64 * 0.9 + k as f64).sin();
-                        v.data[i + k * probes::BANDS + b] = (0.05 * f * (1.0 + 0.1 * b as f64)) as f32;
+                        let f =
+                            (ix as f64 * 1.7 + iy as f64 * 2.3 + iz as f64 * 0.9 + k as f64).sin();
+                        v.data[i + k * probes::BANDS + b] =
+                            (0.05 * f * (1.0 + 0.1 * b as f64)) as f32;
                     }
                 }
             }
@@ -157,7 +193,10 @@ fn sample_is_continuous_across_a_cell_boundary() {
             }
         }
     }
-    assert!(worst < 1e-3, "a 1 mm step across a cell boundary moved the answer by {worst}");
+    assert!(
+        worst < 1e-3,
+        "a 1 mm step across a cell boundary moved the answer by {worst}"
+    );
 }
 
 #[test]
@@ -209,12 +248,19 @@ fn the_gpu_albedo_and_the_bands_meet_at_the_same_matrix() {
             }
         }
         for c in 0..3 {
-            assert!((rgb[c] - p.base_color[c]).abs() < 1e-5, "{name} channel {c}: {rgb:?} vs {:?}", p.base_color);
+            assert!(
+                (rgb[c] - p.base_color[c]).abs() < 1e-5,
+                "{name} channel {c}: {rgb:?} vs {:?}",
+                p.base_color
+            );
         }
     }
     let (buf, index) = material::library_gpu();
     for name in material::names() {
-        assert!(index.contains_key(*name), "{name} is not in the library buffer");
+        assert!(
+            index.contains_key(*name),
+            "{name} is not in the library buffer"
+        );
     }
     assert_eq!(buf.len(), index.len());
 }
@@ -245,13 +291,22 @@ fn the_studio_rig_bakes_a_volume_around_the_ball() {
     let t = std::time::Instant::now();
     let again = probes::studio_probes(&out).expect("the cached studio bake");
     assert_eq!(again, v);
-    assert!(t.elapsed().as_secs_f64() < 1.0, "the cache is a file, not a bake");
+    assert!(
+        t.elapsed().as_secs_f64() < 1.0,
+        "the cache is a file, not a bake"
+    );
 }
 
 #[test]
 fn a_bake_is_the_same_bake_twice() {
     let volume = VolumeSpec::over([-1.0, -1.0, 0.0], [1.0, 1.0, 0.0], 1.0);
-    let spec = |seed| BakeSpec { volume, rays: 32, seed, sky_only: true, ..BakeSpec::default() };
+    let spec = |seed| BakeSpec {
+        volume,
+        rays: 32,
+        seed,
+        sky_only: true,
+        ..BakeSpec::default()
+    };
     let a = probes::bake_with(&furnace(), &spec(3));
     let b = probes::bake_with(&furnace(), &spec(3));
     assert_eq!(a, b, "same seed, same bytes");

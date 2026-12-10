@@ -84,18 +84,27 @@ impl SdfGrid {
         let nz = (extent.z / cell).ceil() as usize + 1;
 
         let mut data = vec![0.0f32; nx * ny * nz];
-        data.par_chunks_mut(nx * ny).enumerate().for_each(|(k, slab)| {
-            let z = origin.z + k as f64 * cell;
-            for j in 0..ny {
-                let y = origin.y + j as f64 * cell;
-                for (i, out) in slab[j * nx..(j + 1) * nx].iter_mut().enumerate() {
-                    let p = Vec3::new(origin.x + i as f64 * cell, y, z);
-                    *out = mesh.signed_distance(p) as f32;
+        data.par_chunks_mut(nx * ny)
+            .enumerate()
+            .for_each(|(k, slab)| {
+                let z = origin.z + k as f64 * cell;
+                for j in 0..ny {
+                    let y = origin.y + j as f64 * cell;
+                    for (i, out) in slab[j * nx..(j + 1) * nx].iter_mut().enumerate() {
+                        let p = Vec3::new(origin.x + i as f64 * cell, y, z);
+                        *out = mesh.signed_distance(p) as f32;
+                    }
                 }
-            }
-        });
+            });
 
-        SdfGrid { origin, cell, nx, ny, nz, data }
+        SdfGrid {
+            origin,
+            cell,
+            nx,
+            ny,
+            nz,
+            data,
+        }
     }
 
     /// Signed distance at `p` by trilinear interpolation, or `None` outside
@@ -147,11 +156,18 @@ impl SdfGrid {
         if g.x < 0.0 || g.y < 0.0 || g.z < 0.0 {
             return None;
         }
-        let (ix, iy, iz) = (g.x.floor() as usize, g.y.floor() as usize, g.z.floor() as usize);
+        let (ix, iy, iz) = (
+            g.x.floor() as usize,
+            g.y.floor() as usize,
+            g.z.floor() as usize,
+        );
         if ix + 1 >= self.nx || iy + 1 >= self.ny || iz + 1 >= self.nz {
             return None;
         }
-        Some(([ix, iy, iz], Vec3::new(g.x - ix as f64, g.y - iy as f64, g.z - iz as f64)))
+        Some((
+            [ix, iy, iz],
+            Vec3::new(g.x - ix as f64, g.y - iy as f64, g.z - iz as f64),
+        ))
     }
 
     /// The eight corner samples of cell `c`, in x-fastest order:
@@ -241,7 +257,14 @@ impl SdfGrid {
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
             .collect();
-        Ok(SdfGrid { origin, cell, nx, ny, nz, data })
+        Ok(SdfGrid {
+            origin,
+            cell,
+            nx,
+            ny,
+            nz,
+            data,
+        })
     }
 }
 
@@ -259,8 +282,12 @@ mod tests {
         let sdf = SdfGrid::bake(&slab(), 0.05, 0.3);
         // Above the top-face interior the field is exactly z, and z is linear,
         // so trilinear interpolation reproduces it to f32 rounding.
-        for (x, y, z) in [(0.0, 0.0, 0.1), (0.4, -0.7, 0.02), (-1.0, 1.0, 0.25), (0.13, 0.6, 0.005)]
-        {
+        for (x, y, z) in [
+            (0.0, 0.0, 0.1),
+            (0.4, -0.7, 0.02),
+            (-1.0, 1.0, 0.25),
+            (0.13, 0.6, 0.005),
+        ] {
             let d = sdf.sample(Vec3::new(x, y, z)).unwrap();
             assert!((d - z).abs() < 1e-6, "sdf({x},{y},{z}) = {d}, want {z}");
         }
@@ -272,7 +299,9 @@ mod tests {
     #[test]
     fn gradient_is_up_above_slab() {
         let sdf = SdfGrid::bake(&slab(), 0.05, 0.3);
-        let (d, g) = sdf.sample_with_gradient(Vec3::new(0.3, -0.4, 0.08)).unwrap();
+        let (d, g) = sdf
+            .sample_with_gradient(Vec3::new(0.3, -0.4, 0.08))
+            .unwrap();
         assert!((d - 0.08).abs() < 1e-6);
         let n = g.normalize();
         assert!((n.z - 1.0).abs() < 1e-6, "normal {n:?}");
@@ -313,7 +342,10 @@ mod tests {
             let plus = sdf.sample(p + axis * h).unwrap();
             let minus = sdf.sample(p - axis * h).unwrap();
             let fd = (plus - minus) / (2.0 * h);
-            assert!((fd - ga).abs() < 1e-3, "axis {axis:?}: fd {fd} vs analytic {ga}");
+            assert!(
+                (fd - ga).abs() < 1e-3,
+                "axis {axis:?}: fd {fd} vs analytic {ga}"
+            );
         }
     }
 }

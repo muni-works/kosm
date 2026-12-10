@@ -162,7 +162,9 @@ impl Conv {
         let bound = (6.0 / fan_in as f32).sqrt();
         let mut s = seed | 1;
         let mut next = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let u = ((s >> 11) as f64 / (1u64 << 53) as f64) as f32;
             (u * 2.0 - 1.0) * bound
         };
@@ -554,9 +556,8 @@ impl Kpn {
                 // the clamp, only where the `min` picked the ratio
                 if act.clip[i] < 1.0 {
                     let dclip = act.w[i] * b[i];
-                    g_cap += dclip * act.mu[i]
-                        / (act.lum[i] + kosm_render::neural::VETO_EPS)
-                        * dcap;
+                    g_cap +=
+                        dclip * act.mu[i] / (act.lum[i] + kosm_render::neural::VETO_EPS) * dcap;
                 }
             }
             // through the softmax: dz[k] = s[k]·(ds[k] − Σ_j s[j]·ds[j])
@@ -602,15 +603,7 @@ impl Kpn {
                 *g = 0.0;
             }
         }
-        conv_backward(
-            &self.l1,
-            feat,
-            &ga1,
-            s,
-            &mut grads.w1,
-            &mut grads.b1,
-            None,
-        );
+        conv_backward(&self.l1, feat, &ga1, s, &mut grads.w1, &mut grads.b1, None);
     }
 
     /// The whole filter, end to end, from a frame's planes — the reference
@@ -633,7 +626,10 @@ impl Kpn {
         count: &[f32],
     ) -> Vec<f32> {
         let n = w * h;
-        assert_eq!(w, h, "the reference forward is square-tiled; see filter_rect");
+        assert_eq!(
+            w, h,
+            "the reference forward is square-tiled; see filter_rect"
+        );
         let feat = features(n, mean, variance, normal, depth, albedo, id, count);
         let illum = illumination(n, mean, albedo);
         let act = self.forward(&feat, &illum, w);
@@ -916,7 +912,13 @@ mod tests {
                 _ => net.l3.weight.data.numel(),
             };
             let dir: Vec<f32> = (0..n_w)
-                .map(|i| if (i * 2654435761 >> 7) & 1 == 0 { 1.0 } else { -1.0 })
+                .map(|i| {
+                    if (i * 2654435761 >> 7) & 1 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                })
                 .collect();
             let gw: &[f32] = match li {
                 0 => &grads.w1,
@@ -1058,9 +1060,17 @@ mod tests {
         // both implementations happen to agree about.
         let count: Vec<f32> = (0..n).map(|p| 1.0 + (p % 31) as f32).collect();
         let id: Vec<f32> = (0..n)
-            .map(|p| if depth[p] > 0.0 { (1 + p % 5) as f32 } else { 0.0 })
+            .map(|p| {
+                if depth[p] > 0.0 {
+                    (1 + p % 5) as f32
+                } else {
+                    0.0
+                }
+            })
             .collect();
-        let mine = net.filter(s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count);
+        let mine = net.filter(
+            s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count,
+        );
         let ours = theirs.forward(
             s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count,
         );

@@ -66,7 +66,10 @@ impl Far {
         let nx = (((2.0 * POOL_X) / cell) as usize).next_power_of_two();
         let ny = (((2.0 * POOL_Y) / cell) as usize).next_power_of_two();
         let cell = 2.0 * POOL_X / nx as f64;
-        assert!((2.0 * POOL_Y / ny as f64 - cell).abs() < 1e-9, "the far grid needs the pool's 2:1 aspect");
+        assert!(
+            (2.0 * POOL_Y / ny as f64 - cell).abs() < 1e-9,
+            "the far grid needs the pool's 2:1 aspect"
+        );
         let px = nx;
         let py = ny;
         let mut planner = FftPlanner::new();
@@ -76,8 +79,20 @@ impl Far {
         let mut kys = vec![0.0; px * py];
         for j in 0..py {
             for i in 0..px {
-                let kx = std::f64::consts::TAU * (if i <= px / 2 { i as f64 } else { i as f64 - px as f64 }) / (px as f64 * cell);
-                let ky = std::f64::consts::TAU * (if j <= py / 2 { j as f64 } else { j as f64 - py as f64 }) / (py as f64 * cell);
+                let kx = std::f64::consts::TAU
+                    * (if i <= px / 2 {
+                        i as f64
+                    } else {
+                        i as f64 - px as f64
+                    })
+                    / (px as f64 * cell);
+                let ky = std::f64::consts::TAU
+                    * (if j <= py / 2 {
+                        j as f64
+                    } else {
+                        j as f64 - py as f64
+                    })
+                    / (py as f64 * cell);
                 let k = kx.hypot(ky);
                 let g = k * (k * DEPTH).tanh();
                 gk[j * px + i] = g;
@@ -87,7 +102,13 @@ impl Far {
             }
         }
         Self {
-            grid: HeightGrid { origin: [-POOL_X, -POOL_Y], cell, nx, ny, z: vec![0.0; nx * ny] },
+            grid: HeightGrid {
+                origin: [-POOL_X, -POOL_Y],
+                cell,
+                nx,
+                ny,
+                z: vec![0.0; nx * ny],
+            },
             v: vec![0.0; nx * ny],
             forced_prev: Vec::new(),
             forced_t: 0.0,
@@ -103,7 +124,9 @@ impl Far {
             kx: kxs,
             ky: kys,
             injected: 0.0,
-            nonlinear: std::env::var("KOSM_FAR_NL").map(|v| v == "1").unwrap_or(false),
+            nonlinear: std::env::var("KOSM_FAR_NL")
+                .map(|v| v == "1")
+                .unwrap_or(false),
         }
     }
 
@@ -157,7 +180,11 @@ impl Far {
             let mut dpy = vec![Complex::new(0.0, 0.0); px * py];
             for m in 0..px * py {
                 let g = self.gk[m];
-                let psik = if g > 1e-9 { vk[m] / g } else { Complex::new(0.0, 0.0) };
+                let psik = if g > 1e-9 {
+                    vk[m] / g
+                } else {
+                    Complex::new(0.0, 0.0)
+                };
                 dpx[m] = i * self.kx[m] * psik;
                 dpy[m] = i * self.ky[m] * psik;
             }
@@ -165,7 +192,8 @@ impl Far {
             let psi_y = self.to_physical(dpy);
             let mut h3 = 0.0;
             for q in 0..self.grid.z.len() {
-                h3 += self.grid.z[q] * (psi_x[q] * psi_x[q] + psi_y[q] * psi_y[q] - self.v[q] * self.v[q]);
+                h3 += self.grid.z[q]
+                    * (psi_x[q] * psi_x[q] + psi_y[q] * psi_y[q] - self.v[q] * self.v[q]);
             }
             h += 0.5 * h3 * cell * cell;
         }
@@ -175,7 +203,11 @@ impl Far {
     fn fft2(&self, a: &mut [Complex<f64>], inverse: bool) {
         use rayon::prelude::*;
         let (px, py) = (self.px, self.py);
-        let (fx, fy) = if inverse { (&self.inv_x, &self.inv_y) } else { (&self.fwd_x, &self.fwd_y) };
+        let (fx, fy) = if inverse {
+            (&self.inv_x, &self.inv_y)
+        } else {
+            (&self.fwd_x, &self.fwd_y)
+        };
         // rows in parallel, each with its own scratch
         a.par_chunks_mut(px).for_each(|row| {
             let mut scratch = vec![Complex::new(0.0, 0.0); fx.get_inplace_scratch_len()];
@@ -247,7 +279,11 @@ impl Far {
     /// The second-order Zakharov terms as a rate in spectral space:
     ///   η̇ = −∇·(η ∇ψ) − G[η G[ψ]],   ψ̇ = −½|∇ψ|² + ½ (G[ψ])²,
     /// with ψ_k = v_k / G_k and G[ψ] = v. Returns (dη_k/dt, dv_k/dt).
-    fn nonlinear_rate(&self, hk: &[Complex<f64>], vk: &[Complex<f64>]) -> (Vec<Complex<f64>>, Vec<Complex<f64>>) {
+    fn nonlinear_rate(
+        &self,
+        hk: &[Complex<f64>],
+        vk: &[Complex<f64>],
+    ) -> (Vec<Complex<f64>>, Vec<Complex<f64>>) {
         let (px, py) = (self.px, self.py);
         let n = px * py;
         let i = Complex::new(0.0, 1.0);
@@ -255,7 +291,11 @@ impl Far {
         let mut dpy = vec![Complex::new(0.0, 0.0); n];
         for m in 0..n {
             let g = self.gk[m];
-            let psik = if g > 1e-9 { vk[m] / g } else { Complex::new(0.0, 0.0) };
+            let psik = if g > 1e-9 {
+                vk[m] / g
+            } else {
+                Complex::new(0.0, 0.0)
+            };
             dpx[m] = i * self.kx[m] * psik;
             dpy[m] = i * self.ky[m] * psik;
         }
@@ -267,7 +307,9 @@ impl Far {
         let fx: Vec<f64> = (0..q).map(|a| eta[a] * psi_x[a]).collect();
         let fy: Vec<f64> = (0..q).map(|a| eta[a] * psi_y[a]).collect();
         let eg: Vec<f64> = (0..q).map(|a| eta[a] * gpsi[a]).collect();
-        let dpsi: Vec<f64> = (0..q).map(|a| -0.5 * (psi_x[a] * psi_x[a] + psi_y[a] * psi_y[a]) + 0.5 * gpsi[a] * gpsi[a]).collect();
+        let dpsi: Vec<f64> = (0..q)
+            .map(|a| -0.5 * (psi_x[a] * psi_x[a] + psi_y[a] * psi_y[a]) + 0.5 * gpsi[a] * gpsi[a])
+            .collect();
         let fxk = self.to_spectral(&fx);
         let fyk = self.to_spectral(&fy);
         let egk = self.to_spectral(&eg);
@@ -321,7 +363,12 @@ impl Far {
             }
         }
         for (k, (g, h, a)) in now.iter().enumerate() {
-            let prev = self.forced_prev.get(k).filter(|(pg, _)| pg == g).map(|(_, ph)| *ph).unwrap_or(*h);
+            let prev = self
+                .forced_prev
+                .get(k)
+                .filter(|(pg, _)| pg == g)
+                .map(|(_, ph)| *ph)
+                .unwrap_or(*h);
             let v_fine = (h - prev) / dt;
             self.v[*g] += a * (v_fine - self.v[*g]);
             self.grid.z[*g] += a * (h - self.grid.z[*g]);

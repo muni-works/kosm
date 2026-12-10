@@ -54,7 +54,11 @@ pub struct Probe {
 
 impl Probe {
     pub fn new(name: impl Into<String>, column: Column, index: usize) -> Self {
-        Self { name: name.into(), column, index }
+        Self {
+            name: name.into(),
+            column,
+            index,
+        }
     }
 
     pub fn q(name: impl Into<String>, index: usize) -> Self {
@@ -87,7 +91,10 @@ pub struct Reward<F> {
 
 impl<F> Reward<F> {
     pub fn new(name: impl Into<String>, f: F) -> Self {
-        Self { name: name.into(), f }
+        Self {
+            name: name.into(),
+            f,
+        }
     }
 }
 
@@ -135,7 +142,12 @@ pub struct Camera {
 
 impl Camera {
     pub fn new(pose: CameraPose, intr: CameraIntrinsics, spp: u32) -> Self {
-        Self { pose, intr, spp, depth: false }
+        Self {
+            pose,
+            intr,
+            spp,
+            depth: false,
+        }
     }
 
     /// Look at `target` from `eye`, at a 0.75 rad vertical field of view.
@@ -171,7 +183,10 @@ impl Lens for Camera {
         };
         for (i, body) in model.bodies.iter().enumerate() {
             if !body.collisions.is_empty() {
-                let geom = take(crate::analytic::from_colliders(&xforms[i], &body.collisions), &mut bounds);
+                let geom = take(
+                    crate::analytic::from_colliders(&xforms[i], &body.collisions),
+                    &mut bounds,
+                );
                 objects.push(kosm_render::Object::new(
                     Arc::new(kosm_render::Bvh::build(geom)),
                     kosm_render::Pbr::plastic([0.42, 0.40, 0.36], 0.55, 0.0),
@@ -202,7 +217,10 @@ impl Lens for Camera {
             splats: None,
         };
         let cam = crate::frame::camera(&self.pose, &self.intr);
-        let opts = kosm_render::PathTraceOptions { spp: self.spp, ..Default::default() };
+        let opts = kosm_render::PathTraceOptions {
+            spp: self.spp,
+            ..Default::default()
+        };
         let film =
             kosm_render::pathtrace::render(&scene, &cam, self.intr.width, self.intr.height, &opts);
         let depth = self.depth.then(|| film.depth.clone());
@@ -242,8 +260,14 @@ mod tests {
     #[test]
     fn a_camera_sees_pixels_and_depth() {
         let w = world();
-        let cam = Camera::look_at(Vec3::new(0.3, -0.4, 0.35), Vec3::new(0.0, 0.0, 0.2), 32, 24, 1)
-            .with_depth(true);
+        let cam = Camera::look_at(
+            Vec3::new(0.3, -0.4, 0.35),
+            Vec3::new(0.0, 0.0, 0.2),
+            32,
+            24,
+            1,
+        )
+        .with_depth(true);
         let frame = cam.see(&w);
         assert_eq!(frame.image.dimensions(), (32, 24));
         assert_eq!(frame.depth.as_ref().unwrap().len(), 32 * 24);

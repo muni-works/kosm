@@ -36,7 +36,11 @@ impl Frustum {
     pub fn over(sun: [f64; 3], lo: [f64; 3], hi: [f64; 3], resolution: u32) -> Self {
         let f = unit([-sun[0], -sun[1], -sun[2]]);
         // A basis that does not degenerate at a sun straight overhead.
-        let hint = if f[2].abs() > 0.95 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] };
+        let hint = if f[2].abs() > 0.95 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
         let r = unit(cross(f, hint));
         let u = cross(r, f);
 
@@ -67,7 +71,11 @@ impl Frustum {
         // view: rows r, u, f — the light looks *along* +f in its own frame,
         // so unlike a camera there is no negation here and the depth grows
         // away from the sun.
-        let eye = [cx * r[0] + cy * u[0], cx * r[1] + cy * u[1], cx * r[2] + cy * u[2]];
+        let eye = [
+            cx * r[0] + cy * u[0],
+            cx * r[1] + cy * u[1],
+            cx * r[2] + cy * u[2],
+        ];
         let view = [
             [r[0], u[0], f[0], 0.0],
             [r[1], u[1], f[1], 0.0],
@@ -101,11 +109,19 @@ impl Frustum {
 
 fn unit(v: [f64; 3]) -> [f64; 3] {
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if n > 1e-12 { [v[0] / n, v[1] / n, v[2] / n] } else { [0.0, 0.0, 1.0] }
+    if n > 1e-12 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -138,7 +154,10 @@ mod tests {
                 if k & 4 == 0 { lo[2] } else { hi[2] },
             ];
             let q = apply(&fr.view_proj, c);
-            assert!(q[0].abs() <= 1.0 && q[1].abs() <= 1.0, "corner {c:?} → {q:?} is off the map");
+            assert!(
+                q[0].abs() <= 1.0 && q[1].abs() <= 1.0,
+                "corner {c:?} → {q:?} is off the map"
+            );
             assert!((0.0..=1.0).contains(&q[2]), "corner {c:?} → depth {}", q[2]);
         }
         // a point stepped toward the sun is nearer the light
@@ -154,8 +173,17 @@ mod tests {
     /// what the slope-scaled bias is stated in.
     #[test]
     fn the_texel_is_the_extent_over_the_resolution() {
-        let fr = Frustum::over([0.0, 0.0, 1.0], [-20.0, -20.0, 0.0], [20.0, 20.0, 10.0], 2048);
+        let fr = Frustum::over(
+            [0.0, 0.0, 1.0],
+            [-20.0, -20.0, 0.0],
+            [20.0, 20.0, 10.0],
+            2048,
+        );
         // 40 m plus two half-metre pads, over 2048
-        assert!((fr.texel_m - 41.0 / 2048.0).abs() < 1e-4, "texel {}", fr.texel_m);
+        assert!(
+            (fr.texel_m - 41.0 / 2048.0).abs() < 1e-4,
+            "texel {}",
+            fr.texel_m
+        );
     }
 }

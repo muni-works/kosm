@@ -47,7 +47,10 @@ pub struct Settle {
 impl Settle {
     /// A blend that never rises: `--no-settle`.
     pub fn disabled() -> Self {
-        Self { off: true, ..Self::default() }
+        Self {
+            off: true,
+            ..Self::default()
+        }
     }
 
     /// The tracer has resolved a frame at this many samples a pixel.
@@ -102,7 +105,12 @@ impl Settle {
 
     /// The line the pace log prints.
     pub fn report(&self, fps: f64, latency_ms: f64) -> SettleReport {
-        SettleReport { fps, latency_ms, blend: self.blend(), spp: self.spp }
+        SettleReport {
+            fps,
+            latency_ms,
+            blend: self.blend(),
+            spp: self.spp,
+        }
     }
 }
 
@@ -159,9 +167,7 @@ pub fn present(
             let sx = ((x as f32 + 0.5) * tw as f32 / w as f32 - 0.5).clamp(0.0, tw as f32 - 1.0);
             let (x0, fx) = (sx.floor() as u32, sx - sx.floor());
             let x1 = (x0 + 1).min(tw - 1);
-            let at = |xx: u32, yy: u32, c: usize| {
-                traced[((yy * tw + xx) as usize) * 4 + c] as f32
-            };
+            let at = |xx: u32, yy: u32, c: usize| traced[((yy * tw + xx) as usize) * 4 + c] as f32;
             let dst = ((y * w + x) as usize) * 4;
             for c in 0..3 {
                 let top = at(x0, y0, c) * (1.0 - fx) + at(x1, y0, c) * fx;
@@ -185,9 +191,19 @@ mod tests {
     #[test]
     fn the_blend_is_the_designs_curve() {
         let mut s = Settle::default();
-        for (spp, want) in [(0.0, 0.0), (4.0, 0.0), (16.0, 0.5), (28.0, 1.0), (200.0, 1.0)] {
+        for (spp, want) in [
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (16.0, 0.5),
+            (28.0, 1.0),
+            (200.0, 1.0),
+        ] {
             s.traced(spp);
-            assert!((s.blend() - want).abs() < 1e-6, "{spp} spp gave {}", s.blend());
+            assert!(
+                (s.blend() - want).abs() < 1e-6,
+                "{spp} spp gave {}",
+                s.blend()
+            );
         }
     }
 
@@ -231,13 +247,20 @@ mod tests {
             assert!(frame < 1000);
         }
         let at = settled_at.expect("the blend never reached one in three seconds");
-        assert!(at <= 3.0, "the reference took {at:.2} s to arrive, over the design's three");
+        assert!(
+            at <= 3.0,
+            "the reference took {at:.2} s to arrive, over the design's three"
+        );
         // and it is well inside it: twenty-eight passes at sixty a second
         assert!(at < 0.6, "{at:.2} s is later than twenty-eight frames");
 
         // one step of a walk, and the reference is gone on that frame
         s.moved();
-        assert_eq!(s.blend(), 0.0, "a walk did not drop the blend on its own frame");
+        assert_eq!(
+            s.blend(),
+            0.0,
+            "a walk did not drop the blend on its own frame"
+        );
         assert!(s.is_raster_only());
     }
 
@@ -260,7 +283,11 @@ mod tests {
         let full = present(&raster, (4, 4), &traced, (4, 4), 1.0);
         assert!(full.chunks(4).all(|p| p[0] == 250 && p[3] == 255));
         let half = present(&raster, (4, 4), &traced, (4, 4), 0.5);
-        assert!(half.chunks(4).all(|p| p[0] == 130), "half way is {:?}", &half[..4]);
+        assert!(
+            half.chunks(4).all(|p| p[0] == 130),
+            "half way is {:?}",
+            &half[..4]
+        );
     }
 
     /// A smaller traced frame is upscaled bilinearly, and a constant one

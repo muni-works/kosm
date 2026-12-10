@@ -107,14 +107,20 @@ impl Spectrum {
 
     /// An RGB triple, spread over the two bands each primary owns.
     pub const fn rgb(c: [f64; 3]) -> Self {
-        Self { bands: [c[2], c[2], c[1], c[1], c[0], c[0]] }
+        Self {
+            bands: [c[2], c[2], c[1], c[1], c[0], c[0]],
+        }
     }
 
     /// The projection at the film: the mean of each primary's two bands.
     /// Exactly inverts [`Spectrum::rgb`].
     pub fn to_rgb(&self) -> [f64; 3] {
         let b = &self.bands;
-        [0.5 * (b[4] + b[5]), 0.5 * (b[2] + b[3]), 0.5 * (b[0] + b[1])]
+        [
+            0.5 * (b[4] + b[5]),
+            0.5 * (b[2] + b[3]),
+            0.5 * (b[0] + b[1]),
+        ]
     }
 
     /// The same, as the `f32` triple every `Pbr` field wants.
@@ -185,7 +191,12 @@ pub struct Dielectric {
 impl Dielectric {
     /// A clear medium: an index, a dispersion, and nothing absorbed.
     pub const fn clear(n_d: f64, abbe: f64) -> Self {
-        Self { n_d, abbe, sellmeier: None, absorption: None }
+        Self {
+            n_d,
+            abbe,
+            sellmeier: None,
+            absorption: None,
+        }
     }
 
     pub fn with_sellmeier(mut self, coeffs: ([f64; 3], [f64; 3])) -> Self {
@@ -194,7 +205,10 @@ impl Dielectric {
     }
 
     pub fn with_absorption(mut self, transmittance: Spectrum, distance_m: f64) -> Self {
-        self.absorption = Some(Absorption { transmittance, distance_m });
+        self.absorption = Some(Absorption {
+            transmittance,
+            distance_m,
+        });
         self
     }
 }
@@ -226,14 +240,22 @@ impl Subsurface {
     /// A weight and one mean free path, in millimetres, isotropic.
     pub fn mm(weight: f64, mfp_mm: f64) -> Self {
         let r = mfp_mm * 1e-3;
-        Self { weight, radius_m: [r, r, r], anisotropy: 0.0 }
+        Self {
+            weight,
+            radius_m: [r, r, r],
+            anisotropy: 0.0,
+        }
     }
 
     /// The same with the red channel reaching furthest, which is what most
     /// organic media do and why a hand held to a light goes red at the edges.
     pub fn organic_mm(weight: f64, mfp_mm: f64, anisotropy: f64) -> Self {
         let r = mfp_mm * 1e-3;
-        Self { weight, radius_m: [r, 0.55 * r, 0.35 * r], anisotropy }
+        Self {
+            weight,
+            radius_m: [r, 0.55 * r, 0.35 * r],
+            anisotropy,
+        }
     }
 }
 
@@ -265,11 +287,17 @@ pub struct Cite {
 
 impl Cite {
     pub fn measured(source: impl Into<String>) -> Self {
-        Self { source: source.into(), kind: Source::Measured }
+        Self {
+            source: source.into(),
+            kind: Source::Measured,
+        }
     }
 
     pub fn estimated(source: impl Into<String>) -> Self {
-        Self { source: source.into(), kind: Source::Estimated }
+        Self {
+            source: source.into(),
+            kind: Source::Estimated,
+        }
     }
 
     pub fn is_measured(&self) -> bool {
@@ -291,7 +319,11 @@ pub struct Provenance {
 impl Provenance {
     /// The same citation for all three groups.
     pub fn all(cite: Cite) -> Self {
-        Self { mechanics: cite.clone(), optics: cite.clone(), appearance: cite }
+        Self {
+            mechanics: cite.clone(),
+            optics: cite.clone(),
+            appearance: cite,
+        }
     }
 
     /// Every group, for the datasheet.
@@ -423,7 +455,10 @@ impl Material {
 
     /// Whether every constant group was measured rather than estimated.
     pub fn is_measured(&self) -> bool {
-        self.provenance.groups().iter().all(|(_, c)| c.is_measured())
+        self.provenance
+            .groups()
+            .iter()
+            .all(|(_, c)| c.is_measured())
     }
 
     // ── facets ────────────────────────────────────────────────────────────
@@ -515,7 +550,11 @@ impl Material {
 
     /// The fluid facet: a density, and a viscosity if it flows.
     pub fn fluid(&self) -> Fluid {
-        Fluid { density: self.density, viscosity: self.viscosity, surface_tension: self.surface_tension }
+        Fluid {
+            density: self.density,
+            viscosity: self.viscosity,
+            surface_tension: self.surface_tension,
+        }
     }
 
     /// Linear RGB for the window's Lambert tier — the old
@@ -602,7 +641,10 @@ impl Material {
         // coat's own transmittance, if it has any.
         if let Optics::Dielectric(d) = &coat.optics {
             if let Some(a) = &d.absorption {
-                let t = a.transmittance.at(550.0).powf(2.0 * thickness_m / a.distance_m);
+                let t = a
+                    .transmittance
+                    .at(550.0)
+                    .powf(2.0 * thickness_m / a.distance_m);
                 out.albedo = out.albedo.scale(t.clamp(0.0, 1.0));
             }
         }
@@ -909,12 +951,18 @@ mod tests {
         let p = m.pbr();
         assert_eq!(p.transmission, 1.0, "glass transmits");
         assert!((p.ior - 1.5168).abs() < 1e-6);
-        assert!(p.sellmeier.is_some(), "the datasheet's curve, not an Abbe fit");
+        assert!(
+            p.sellmeier.is_some(),
+            "the datasheet's curve, not an Abbe fit"
+        );
         let c = m.contact();
         assert_eq!(c.friction, m.friction);
         assert_eq!(c.restitution, m.restitution);
         let a = m.modal();
-        assert_eq!((a.rho, a.e, a.nu, a.loss), (m.density, m.young, m.poisson, m.loss));
+        assert_eq!(
+            (a.rho, a.e, a.nu, a.loss),
+            (m.density, m.young, m.poisson, m.loss)
+        );
         assert_eq!(m.fluid().density, m.density);
         assert!(m.fluid().viscosity.is_none());
     }
@@ -941,7 +989,14 @@ mod tests {
         assert!(names.contains(&"granite.albedo.420"));
         assert!(!names.contains(&"granite.n_d"), "granite does not transmit");
         // round trip: the params rebuild the material they came from
-        assert_eq!(Material { density: 0.0, ..m.clone() }.with_params(&params), m);
+        assert_eq!(
+            Material {
+                density: 0.0,
+                ..m.clone()
+            }
+            .with_params(&params),
+            m
+        );
         // a bare key works too, and an unknown one is ignored
         let d = m.with_params(&[Param::new("density", 3000.0), Param::new("nonsense", 1.0)]);
         assert_eq!(d.density, 3000.0);
@@ -958,7 +1013,10 @@ mod tests {
         assert!(wet.friction > dry.friction);
         assert!((wet.density - (dry.density + 0.35 * 998.0)).abs() < 1e-9);
         assert_eq!(wet.young, dry.young, "the grains are the grains");
-        assert!(!wet.provenance.mechanics.is_measured(), "wetting is an estimate");
+        assert!(
+            !wet.provenance.mechanics.is_measured(),
+            "wetting is an estimate"
+        );
         // and the library's own `wet sand` is that same derivation
         assert_eq!(named("wet sand").expect("wet sand"), wet);
     }
@@ -970,7 +1028,10 @@ mod tests {
         let coated = oak.coated(&lacquer, 30e-6);
         assert_eq!(coated.density, oak.density, "the coat weighs nothing");
         assert_eq!(coated.young, oak.young);
-        assert_eq!(coated.roughness, lacquer.roughness, "the coat is the surface");
+        assert_eq!(
+            coated.roughness, lacquer.roughness,
+            "the coat is the surface"
+        );
         assert!(coated.thin_film.is_none(), "30 um does not iridesce");
         // a film thin enough to interfere does get one
         let thin = oak.coated(&lacquer, 400e-9);
@@ -982,7 +1043,11 @@ mod tests {
         let m = named("N-BK7").expect("N-BK7");
         let start = m.with_params(&[Param::new("N-BK7.n_d", 1.42)]);
         let fitted = start.fit(|m| (m.n_d().unwrap() - 1.5168).powi(2), &["n_d"], 40);
-        assert!((fitted.n_d().unwrap() - 1.5168).abs() < 1e-4, "got {:?}", fitted.n_d());
+        assert!(
+            (fitted.n_d().unwrap() - 1.5168).abs() < 1e-4,
+            "got {:?}",
+            fitted.n_d()
+        );
         assert_eq!(fitted.density, start.density, "only `n_d` was named");
         // an unknown constant is a no-op, not a panic
         assert_eq!(start.fit(|_| 0.0, &["unobtainium"], 5), start);

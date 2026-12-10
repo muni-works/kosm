@@ -305,7 +305,9 @@ impl Prepared {
                     &nx.count,
                 ),
                 illum: illumination(n, &nx.mean, &t.albedo),
-                valid: (0..n).map(|p| kept_history(t.count[p], nx.count[p])).collect(),
+                valid: (0..n)
+                    .map(|p| kept_history(t.count[p], nx.count[p]))
+                    .collect(),
             })
         });
         Self {
@@ -362,7 +364,10 @@ impl Prepared {
 pub fn prepare(dataset: &Dataset, size: usize, which: &[usize], limit: usize) -> Vec<Prepared> {
     let per_frame =
         |s: &Sample| (s.width as usize / size.max(1)) * (s.height as usize / size.max(1));
-    let total: usize = which.iter().map(|&si| per_frame(&dataset.samples[si])).sum();
+    let total: usize = which
+        .iter()
+        .map(|&si| per_frame(&dataset.samples[si]))
+        .sum();
     // A stride rather than a head: consecutive tiles are neighbouring pixels
     // of one frame, and the first `limit` of them would be the top of every
     // picture and nothing else.
@@ -441,8 +446,7 @@ pub fn fit(
                     let n = t.size * t.size;
                     let act = net.forward(&t.feat, &t.illum, t.size);
                     let mut g = vec![0.0f32; 3 * n];
-                    let mut l =
-                        loss_and_grad(&act.out, &t.albedo, &t.reference, t.size, &mut g);
+                    let mut l = loss_and_grad(&act.out, &t.albedo, &t.reference, t.size, &mut g);
                     let mut gr = Grads::zeros(net);
                     // The temporal term needs the successor frame's forward
                     // too, and contributes a gradient to both. Its backward
@@ -452,13 +456,7 @@ pub fn fit(
                         let act_n = net.forward(&nx.feat, &nx.illum, t.size);
                         let mut gn = vec![0.0f32; 3 * n];
                         l += temporal_loss_and_grad(
-                            &act.out,
-                            &act_n.out,
-                            &t.albedo,
-                            &nx.valid,
-                            t.size,
-                            &mut g,
-                            &mut gn,
+                            &act.out, &act_n.out, &t.albedo, &nx.valid, t.size, &mut g, &mut gn,
                         );
                         net.backward(&nx.feat, &nx.illum, &act_n, &gn, &mut gr);
                     }

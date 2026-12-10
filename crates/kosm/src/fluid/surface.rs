@@ -54,7 +54,8 @@ pub struct Surface {
 impl Surface {
     pub fn height(&self, x: f64, y: f64) -> f64 {
         // ambient ripple, 1 mm, so still water is not a mirror
-        let ambient = 0.0008 * ((7.0 * x + 3.0 * self.t).sin() * (5.0 * y - 2.0 * self.t).cos()) + 0.0005 * ((11.0 * x - 4.0 * y + 1.7 * self.t).sin());
+        let ambient = 0.0008 * ((7.0 * x + 3.0 * self.t).sin() * (5.0 * y - 2.0 * self.t).cos())
+            + 0.0005 * ((11.0 * x - 4.0 * y + 1.7 * self.t).sin());
         if let Some(g) = &self.grid {
             // the fluid's surface inside the box (the sub-grid rings from
             // landing drops are baked in once per frame), blending into the
@@ -102,7 +103,11 @@ impl Surface {
     }
     /// The highest the surface gets this frame, plus a margin for the rings.
     pub fn top(&self) -> f64 {
-        let grid = self.grid.as_ref().map(|g| g.z.iter().cloned().fold(f64::MIN, f64::max)).unwrap_or(0.0);
+        let grid = self
+            .grid
+            .as_ref()
+            .map(|g| g.z.iter().cloned().fold(f64::MIN, f64::max))
+            .unwrap_or(0.0);
         grid + 0.02
     }
     pub fn normal(&self, x: f64, y: f64) -> V<f64> {
@@ -112,7 +117,14 @@ impl Surface {
         V::new(-dx, -dy, 1.0).normalize()
     }
     /// Where a ray meets the surface, by marching then bisection.
-    pub fn hit(&self, o: V<f64>, d: V<f64>, t_max: f64, top_fine: f64, top_far: f64) -> Option<f64> {
+    pub fn hit(
+        &self,
+        o: V<f64>,
+        d: V<f64>,
+        t_max: f64,
+        top_fine: f64,
+        top_far: f64,
+    ) -> Option<f64> {
         let f = |t: f64| {
             let p = o + d * t;
             p.z - self.height(p.x, p.y)
@@ -127,7 +139,11 @@ impl Surface {
             // to it: the crown's tip sets the fine bound only inside the
             // region, the far field is millimetres everywhere else
             let p = o + d * t;
-            let bound = if region_inset(p.x, p.y) > -0.5 { top_fine } else { top_far };
+            let bound = if region_inset(p.x, p.y) > -0.5 {
+                top_fine
+            } else {
+                top_far
+            };
             let clearance = p.z - bound;
             if clearance > 0.02 {
                 if d.z >= 0.0 {

@@ -11,7 +11,12 @@ fn main() {
         let vz = court.velocity(0).z;
         // print only near the floor
         if bottom < 0.02 || (prev_bottom < 0.02) {
-            println!("t {:.4}  bottom {:+.5}  vz {:+.4}", court.time(), bottom, vz);
+            println!(
+                "t {:.4}  bottom {:+.5}  vz {:+.4}",
+                court.time(),
+                bottom,
+                vz
+            );
         }
         prev_bottom = bottom;
     }

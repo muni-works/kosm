@@ -26,12 +26,12 @@ mod materials;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kosm_render::caustics::{CausticMap, CausticOptions};
 use vcad_kernel::Solid;
 use vcad_kernel_math::{Point3, Transform, Vec3};
 use vcad_kernel_raytrace::pathtrace::{
     self, AreaLight, Environment, GradientEnv, Ground, Object, PathTraceOptions, Pbr, Sun,
 };
-use kosm_render::caustics::{CausticMap, CausticOptions};
 use vcad_kernel_raytrace::tlas::placement;
 use vcad_kernel_raytrace::{BrepBvh, Bvh};
 
@@ -95,7 +95,11 @@ impl Snapshot {
         let span = self.t - prev.t;
         let (v0, v1) = (prev.vel[k].0, self.vel[k].0);
         // the acceleration the interval actually had, and the same quadrature
-        let a = if span.abs() > 1e-12 { (v1 - v0) / span } else { PVec3::zeros() };
+        let a = if span.abs() > 1e-12 {
+            (v1 - v0) / span
+        } else {
+            PVec3::zeros()
+        };
         let v_back = v1 - a * back;
         self.balls[k].0 - ((v_back + v1) * (0.5 * back) + (v1 - v_back) * (0.5 * self.dt))
     }
@@ -156,7 +160,10 @@ impl Scene {
             let name = root.material.as_str();
             authored_room |= matches!(name, "wall" | "ceiling");
             let placed = instances::instances(&doc, root.root, &mut prims)?;
-            anyhow::ensure!(!placed.is_empty(), "the court's `{name}` root evaluated to no solid");
+            anyhow::ensure!(
+                !placed.is_empty(),
+                "the court's `{name}` root evaluated to no solid"
+            );
             let pbr = materials::pbr(&doc, name);
             let mut traceable = 0usize;
             for inst in placed {
@@ -175,16 +182,27 @@ impl Scene {
                 if matches!(name, "ball" | "ball-seams" | "seam") {
                     ball.push((name.to_owned(), inst.solid, bvh, pbr, inst.to_world));
                 } else {
-                    statics.push(Placed { solid: inst.solid, bvh, pbr, to_world: inst.to_world });
+                    statics.push(Placed {
+                        solid: inst.solid,
+                        bvh,
+                        pbr,
+                        to_world: inst.to_world,
+                    });
                 }
             }
-            anyhow::ensure!(traceable > 0, "the court's `{name}` root has no traceable geometry");
+            anyhow::ensure!(
+                traceable > 0,
+                "the court's `{name}` root has no traceable geometry"
+            );
         }
 
         // the gym: only until the level authors it
         let h = a.parameter("gym_h_mm")?;
         let margin = a.parameter("gym_margin_mm")?;
-        let (wx, wy) = (0.5 * a.parameter("court_x_mm")? + margin, 0.5 * a.parameter("court_y_mm")? + margin);
+        let (wx, wy) = (
+            0.5 * a.parameter("court_x_mm")? + margin,
+            0.5 * a.parameter("court_y_mm")? + margin,
+        );
         let floor_z = -a.parameter_or("court_t_mm", 40.0);
         let mut ground = None;
         if !authored_room {
@@ -199,17 +217,42 @@ impl Scene {
                     to_world: Transform::translation(at.0, at.1, at.2),
                 }
             };
-            statics.push(slab(t, 2.0 * wy + 2.0 * t, h + t, (wx, -wy - t, floor_z), wall));
-            statics.push(slab(t, 2.0 * wy + 2.0 * t, h + t, (-wx - t, -wy - t, floor_z), wall));
+            statics.push(slab(
+                t,
+                2.0 * wy + 2.0 * t,
+                h + t,
+                (wx, -wy - t, floor_z),
+                wall,
+            ));
+            statics.push(slab(
+                t,
+                2.0 * wy + 2.0 * t,
+                h + t,
+                (-wx - t, -wy - t, floor_z),
+                wall,
+            ));
             statics.push(slab(2.0 * wx, t, h + t, (-wx, wy, floor_z), wall));
             statics.push(slab(2.0 * wx, t, h + t, (-wx, -wy - t, floor_z), wall));
-            statics.push(slab(2.0 * wx, 2.0 * wy, t, (-wx, -wy, h), materials::pbr(&doc, "ceiling")));
+            statics.push(slab(
+                2.0 * wx,
+                2.0 * wy,
+                t,
+                (-wx, -wy, h),
+                materials::pbr(&doc, "ceiling"),
+            ));
             // the floor beyond the slab, which the slab sits on
-            ground = Some(Ground { z: floor_z, material: wall, shadow_catcher: false });
+            ground = Some(Ground {
+                z: floor_z,
+                material: wall,
+                shadow_catcher: false,
+            });
         }
 
         // the light panels, face down, in rows under the ceiling
-        let (rows, cols) = (a.parameter("light_rows")?.max(1.0) as usize, a.parameter("light_cols")?.max(1.0) as usize);
+        let (rows, cols) = (
+            a.parameter("light_rows")?.max(1.0) as usize,
+            a.parameter("light_cols")?.max(1.0) as usize,
+        );
         let (lw, ll) = (a.parameter("light_w_mm")?, a.parameter("light_l_mm")?);
         let radiance = a.parameter_or("light_radiance", 18.0) as f32;
         let mut lights = Vec::new();
@@ -261,7 +304,13 @@ impl Scene {
             let r = rot.transpose();
             let at = rigid(&r, c.x, c.y, c.z);
             for (_, _, bvh, pbr, local) in &self.ball {
-                objects.push(Object::placed(bvh.clone(), *pbr, placement(&Transform { matrix: at.matrix * local.matrix })));
+                objects.push(Object::placed(
+                    bvh.clone(),
+                    *pbr,
+                    placement(&Transform {
+                        matrix: at.matrix * local.matrix,
+                    }),
+                ));
             }
         }
         // BVHs for the extras, kept from frame to frame by the solid's
@@ -284,7 +333,11 @@ impl Scene {
             if bvh.root().is_none() {
                 continue;
             }
-            objects.push(Object::placed(bvh, materials::pbr(&self.doc, &extra.material), placement(&extra.to_world)));
+            objects.push(Object::placed(
+                bvh,
+                materials::pbr(&self.doc, &extra.material),
+                placement(&extra.to_world),
+            ));
         }
         self.extras = seen;
         pathtrace::Scene {
@@ -329,14 +382,18 @@ impl Scene {
     /// The level's geometry and the gym's, each solid with its material and
     /// where it sits. Built once and never moves.
     pub fn static_parts(&self) -> impl Iterator<Item = (&Solid, Pbr, &Transform)> {
-        self.statics.iter().map(|p| (p.solid.as_ref(), p.pbr, &p.to_world))
+        self.statics
+            .iter()
+            .map(|p| (p.solid.as_ref(), p.pbr, &p.to_world))
     }
 
     /// The ball's own parts — its solid and its seams — centred on the origin,
     /// one copy of each to be placed at every ball's pose, each with the root
     /// material that named it.
     pub fn ball_parts(&self) -> impl Iterator<Item = (&str, &Solid, Pbr, &Transform)> {
-        self.ball.iter().map(|(name, s, _, pbr, at)| (name.as_str(), s.as_ref(), *pbr, at))
+        self.ball
+            .iter()
+            .map(|(name, s, _, pbr, at)| (name.as_str(), s.as_ref(), *pbr, at))
     }
 
     /// Where each ball is at this instant, as an object → world placement in
@@ -355,10 +412,17 @@ impl Scene {
 
     /// Whatever else the court is carrying this frame — the net — as solid,
     /// material and placement.
-    pub fn extra_parts<'a>(&'a self, snap: &'a Snapshot) -> impl Iterator<Item = (&'a Solid, Pbr, &'a Transform)> {
-        snap.extras
-            .iter()
-            .map(move |e| (e.solid.as_ref(), materials::pbr(&self.doc, &e.material), &e.to_world))
+    pub fn extra_parts<'a>(
+        &'a self,
+        snap: &'a Snapshot,
+    ) -> impl Iterator<Item = (&'a Solid, Pbr, &'a Transform)> {
+        snap.extras.iter().map(move |e| {
+            (
+                e.solid.as_ref(),
+                materials::pbr(&self.doc, &e.material),
+                &e.to_world,
+            )
+        })
     }
 
     /// The level's environment: the constant grey, or the sky `sky 1` asks
@@ -488,18 +552,38 @@ fn build_bvh(solid: &Solid) -> Bvh {
 fn rigid(r: &phyz_math::Mat3, x: f64, y: f64, z: f64) -> Transform {
     Transform {
         matrix: tang::Mat4::new(
-            r[(0, 0)], r[(0, 1)], r[(0, 2)], x, //
-            r[(1, 0)], r[(1, 1)], r[(1, 2)], y, //
-            r[(2, 0)], r[(2, 1)], r[(2, 2)], z, //
-            0.0, 0.0, 0.0, 1.0,
+            r[(0, 0)],
+            r[(0, 1)],
+            r[(0, 2)],
+            x, //
+            r[(1, 0)],
+            r[(1, 1)],
+            r[(1, 2)],
+            y, //
+            r[(2, 0)],
+            r[(2, 1)],
+            r[(2, 2)],
+            z, //
+            0.0,
+            0.0,
+            0.0,
+            1.0,
         ),
     }
 }
 
 /// The camera the level asks for, in millimetres.
 pub fn camera(a: &Built) -> anyhow::Result<Camera> {
-    let eye = Point3::new(a.parameter("cam_x_mm")?, a.parameter("cam_y_mm")?, a.parameter("cam_z_mm")?);
-    let target = Point3::new(a.parameter("cam_at_x_mm")?, a.parameter("cam_at_y_mm")?, a.parameter("cam_at_z_mm")?);
+    let eye = Point3::new(
+        a.parameter("cam_x_mm")?,
+        a.parameter("cam_y_mm")?,
+        a.parameter("cam_z_mm")?,
+    );
+    let target = Point3::new(
+        a.parameter("cam_at_x_mm")?,
+        a.parameter("cam_at_y_mm")?,
+        a.parameter("cam_at_z_mm")?,
+    );
     let mut cam = Camera::look_at(eye, target, Vec3::z(), a.parameter_or("cam_vfov_deg", 42.0));
     // a real aperture: the radius of the iris, and the plane it is sharp on
     cam.aperture = a.parameter_or("cam_aperture_mm", 0.0).max(0.0);
@@ -523,7 +607,13 @@ pub fn options(a: &Built, spp: usize, seed: u64) -> PathTraceOptions {
 }
 
 /// One render. The picture is `vcad-kernel-raytrace`'s; this only names it.
-pub fn render(picture: &pathtrace::Scene, cam: &Camera, width: u32, height: u32, opts: &PathTraceOptions) -> Film {
+pub fn render(
+    picture: &pathtrace::Scene,
+    cam: &Camera,
+    width: u32,
+    height: u32,
+    opts: &PathTraceOptions,
+) -> Film {
     pathtrace::render(picture, cam, width, height, opts)
 }
 

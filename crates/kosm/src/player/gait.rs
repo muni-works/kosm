@@ -54,7 +54,11 @@ pub struct Gait {
 
 impl Gait {
     pub fn new(leg_length: f64, reference_speed: f64) -> Self {
-        Self { phase: 0.0, leg_length: leg_length.max(1e-3), reference_speed: reference_speed.max(1e-3) }
+        Self {
+            phase: 0.0,
+            leg_length: leg_length.max(1e-3),
+            reference_speed: reference_speed.max(1e-3),
+        }
     }
 
     /// The pendulum frequency of this leg, Hz: `sqrt(g/L) / 2π`.

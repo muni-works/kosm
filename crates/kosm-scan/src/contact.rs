@@ -42,7 +42,11 @@ pub fn find_terrain_contacts_model(
     sdf: &SdfGrid,
     margin: f64,
 ) -> Vec<Collision> {
-    let margin = if margin.is_finite() { margin.max(0.0) } else { 0.0 };
+    let margin = if margin.is_finite() {
+        margin.max(0.0)
+    } else {
+        0.0
+    };
     let mut out = Vec::new();
 
     for (i, body) in model.bodies.iter().enumerate() {
@@ -132,7 +136,11 @@ fn collect_candidates(
         let Some(normal) = g.try_normalize() else {
             return;
         };
-        pool.push(Candidate { depth, point: p, normal });
+        pool.push(Candidate {
+            depth,
+            point: p,
+            normal,
+        });
     };
     // A ball of radius `r` centred at `c` penetrates by `r − sdf(c)`; its
     // support point hangs off the centre along `−∇sdf`. On a flat field the
@@ -148,7 +156,11 @@ fn collect_candidates(
         let Some(normal) = g.try_normalize() else {
             return;
         };
-        pool.push(Candidate { depth, point: c - normal * r, normal });
+        pool.push(Candidate {
+            depth,
+            point: c - normal * r,
+            normal,
+        });
     };
 
     match geom {
@@ -157,9 +169,11 @@ fn collect_candidates(
             for sx in [-1.0, 1.0] {
                 for sy in [-1.0, 1.0] {
                     for sz in [-1.0, 1.0] {
-                        push_material(
-                            xform.body_to_world_point(Vec3::new(sx * h.x, sy * h.y, sz * h.z)),
-                        );
+                        push_material(xform.body_to_world_point(Vec3::new(
+                            sx * h.x,
+                            sy * h.y,
+                            sz * h.z,
+                        )));
                     }
                 }
             }

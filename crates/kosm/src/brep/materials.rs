@@ -14,7 +14,12 @@ pub fn pbr(doc: &Document, name: &str) -> Pbr {
     if let Some(def) = doc.materials.get(name) {
         return vcad_kernel_raytrace::pathtrace::from_material_def(Some(def), None);
     }
-    court(name).unwrap_or_else(|| vcad_kernel_raytrace::pathtrace::from_material_def(vcad_render::materials::builtin(name).as_ref(), None))
+    court(name).unwrap_or_else(|| {
+        vcad_kernel_raytrace::pathtrace::from_material_def(
+            vcad_render::materials::builtin(name).as_ref(),
+            None,
+        )
+    })
 }
 
 /// The names a basketball court uses that no general material library has.

@@ -1029,7 +1029,11 @@ async fn wait_for_map(ctx: &GpuContext, readback_buffer: &wgpu::Buffer) -> Resul
         });
 
         loop {
-            if ctx.device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+            if ctx
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .is_err()
+            {
                 break Err(GpuError::BufferMapping);
             }
             match rx.try_recv() {

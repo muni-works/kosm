@@ -224,12 +224,11 @@ impl TemporalHistory for History {
     fn reproject(&mut self, view: &View, poses: &[Pose]) -> f32 {
         let still = LAST.with(|last| {
             let mut last = last.borrow_mut();
-            let same = last
-                .as_ref()
-                .is_some_and(|(v, p)| v == view && p.len() == poses.len() && !p
-                    .iter()
-                    .zip(poses)
-                    .any(|(a, b)| a.differs(b)));
+            let same = last.as_ref().is_some_and(|(v, p)| {
+                v == view
+                    && p.len() == poses.len()
+                    && !p.iter().zip(poses).any(|(a, b)| a.differs(b))
+            });
             *last = Some((*view, poses.to_vec()));
             same
         });

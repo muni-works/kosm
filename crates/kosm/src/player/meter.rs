@@ -94,7 +94,13 @@ impl Meter {
     /// photographer's default and a reasonable one.
     pub fn new(key: f64) -> Self {
         let key = key.max(FLOOR);
-        Self { key, tau: 1.0, min: 0.25, max: 4.0, log_avg: Cell::new(key.ln()) }
+        Self {
+            key,
+            tau: 1.0,
+            min: 0.25,
+            max: 4.0,
+            log_avg: Cell::new(key.ln()),
+        }
     }
 
     /// A meter keyed to a frame, so it starts at a multiplier of one: the
@@ -130,7 +136,11 @@ impl Meter {
     /// change its mind about how fast it is when the frame rate does.
     pub fn follow(&self, rgb: &[f32], dt: f64) -> f64 {
         let target = log_average(rgb).max(FLOOR).ln();
-        let a = if dt > 0.0 { 1.0 - (-dt / self.tau.max(1e-9)).exp() } else { 0.0 };
+        let a = if dt > 0.0 {
+            1.0 - (-dt / self.tau.max(1e-9)).exp()
+        } else {
+            0.0
+        };
         let l = self.log_avg.get();
         self.log_avg.set(l + (target - l) * a);
         self.exposure()

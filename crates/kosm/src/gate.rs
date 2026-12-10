@@ -30,7 +30,11 @@ pub struct GateSpec {
 
 impl Default for GateSpec {
     fn default() -> Self {
-        Self { seed: 0, count: 32, tolerance: 0.01 }
+        Self {
+            seed: 0,
+            count: 32,
+            tolerance: 0.01,
+        }
     }
 }
 
@@ -44,7 +48,9 @@ impl GateSpec {
 
     /// The spawns, in order. Deterministic in the spec.
     pub fn spawns<T: Task>(&self, task: &T) -> Vec<(u64, T::Spawn)> {
-        (0..self.count as u64).map(|i| (self.seed + i, task.spawn(self.seed + i))).collect()
+        (0..self.count as u64)
+            .map(|i| (self.seed + i, task.spawn(self.seed + i)))
+            .collect()
     }
 }
 
@@ -104,7 +110,11 @@ mod tests {
 
     #[test]
     fn a_gate_is_the_same_number_twice() {
-        let spec = GateSpec { seed: 7, count: 3, tolerance: 0.01 };
+        let spec = GateSpec {
+            seed: 7,
+            count: 3,
+            tolerance: 0.01,
+        };
         let a = check(&Drop, &Zero, &spec);
         let b = check(&Drop, &Zero, &spec);
         assert_eq!(a.score, b.score);
@@ -115,7 +125,15 @@ mod tests {
 
     #[test]
     fn a_gate_regresses_only_past_its_tolerance() {
-        let report = check(&Drop, &Zero, &GateSpec { seed: 0, count: 2, tolerance: 0.05 });
+        let report = check(
+            &Drop,
+            &Zero,
+            &GateSpec {
+                seed: 0,
+                count: 2,
+                tolerance: 0.05,
+            },
+        );
         assert!(!report.regressed_from(report.score + 0.04));
         assert!(report.regressed_from(report.score + 0.06));
     }
@@ -123,7 +141,14 @@ mod tests {
     #[test]
     fn a_spec_is_read_from_toml() {
         let spec: GateSpec = toml::from_str("seed = 3\ncount = 32\ntolerance = 0.02").unwrap();
-        assert_eq!(spec, GateSpec { seed: 3, count: 32, tolerance: 0.02 });
+        assert_eq!(
+            spec,
+            GateSpec {
+                seed: 3,
+                count: 32,
+                tolerance: 0.02
+            }
+        );
         assert_eq!(spec.spawns(&Drop).len(), 32);
     }
 }
