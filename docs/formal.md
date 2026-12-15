@@ -295,8 +295,19 @@ of payoff for this API:
   Vulkan. RGB batches therefore run on Metal only for now; depth and AOVs
   work everywhere. As of 2026-12-15, `render_cameras` has not run on
   any device yet. The only batched output that is real today is depth on NVIDIA.
-  The gradient order above is agreed with irys-fast, but nobody has started it
-  and it has no owner.
+  Gradient step 1 (the edge term's pair trace on the GPU) already works with
+  no new API. irys-fast gave a recipe on its branch `claude/gracious-cori-d313db`:
+  - keep one `GpuPrb` built on a scene whose points are set;
+  - pass `|s| gpu::widen(&gp.forward(s, &θ, seed))` as `vis::boundary`'s
+    `trace`.
+
+  It is checked against central differences on a box. At 40 × 30 with 8192
+  edge samples it takes 10.4 ms per gradient on the device and 17.3 ms on the
+  CPU, and host-side edge sampling is the remainder. The edge term is
+  therefore not what makes §7's 0.37 s per frame: the CPU interior term (f64
+  duals over every path) is. That makes step 3 (the device interior term) the
+  one that matters for kosm-diff. Steps 2 and 3 are not started and have no
+  owner.
 
 Until those land, `kosm-diff` is a loop over worlds. The contract is the
 three signatures above, so a faster irys changes their bodies, not their
