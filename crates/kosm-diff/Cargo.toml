@@ -29,6 +29,7 @@ irys-light = { git = "https://github.com/ecto/irys", rev = "bd12167" }
 irys-prims = { git = "https://github.com/ecto/irys", rev = "bd12167" }
 irys-gpu   = { git = "https://github.com/ecto/irys", rev = "bd12167" }
 tang.workspace = true
+rayon = "1"
 
 [features]
 # The batched pose gradient's edge pair trace and interior term, and the

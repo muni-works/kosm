@@ -4,7 +4,7 @@
 //! term, one dispatch), and one phyz adjoint per (world, frame).
 //!
 //! The scene holds one box placement per item, item `i` shifted by
-//! [`SPACING`]` · i` along x, with the item's camera shifted the same. That
+//! [`offset`] (a centred grid in x–z), its camera shifted the same. That
 //! offset is the backend's business: callers see the one world frame (§5).
 //!
 //! Two backends with the same estimator and the same seeds:
@@ -25,10 +25,38 @@ use irys_diff::vis::{self, BatchItem, Edges, Rig};
 use irys_prims::analytic::Analytic;
 use std::time::{Duration, Instant};
 
-/// Metres between items along x. Far enough that no item sees another
-/// (a 0.16 m box 40 m away subtends ~1e-5 sr: a sky ray from one box
-/// meets the next with that probability, the same on both backends).
-pub const SPACING: f64 = 40.0;
+/// Metres between neighbouring items. Items sit on a square grid in the
+/// x–z plane, centred on the origin, so the farthest item of 256 is ~42 m
+/// out.
+///
+/// Why not far apart: the device traces in f32, and its agreement with the CPU
+/// falls with the item's distance from the origin. Measured on this box (the
+/// worst component, relative to the item's largest): 1e-7 at 0 m, 3e-7 at
+/// 40 m, 8e-4 at 80 m, 2e-2 at 120 m, 0.4 at 1.2 km (formal.md §7b).
+///
+/// Why 4 m is enough: the camera looks along +y with a ~26° horizontal field of
+/// view. A neighbour 4 m off in x or z is ~58° off-axis, so it is out of every
+/// item's primary and pair rays. Only secondary sky rays can meet it, with
+/// solid angle ~2e-3 sr, and the same on both backends.
+pub const SPACING_DEFAULT: f64 = 4.0;
+
+/// Item spacing; `KOSM_FLEET_SPACING` overrides (the f32 experiment).
+pub fn spacing() -> f64 {
+    std::env::var("KOSM_FLEET_SPACING").ok().and_then(|v| v.parse().ok()).unwrap_or(SPACING_DEFAULT)
+}
+
+/// Item `i` of `n`'s offset: a centred `c × c` grid in x–z, `c = ⌈√n⌉`.
+pub fn offset(i: usize, n: usize) -> Vec3 {
+    let c = (n as f64).sqrt().ceil().max(1.0) as usize;
+    let mid = (c as f64 - 1.0) / 2.0;
+    let s = spacing();
+    Vec3::new(s * ((i % c) as f64 - mid), 0.0, s * ((i / c) as f64 - mid))
+}
+
+fn shift(i: usize, n: usize) -> Transform {
+    let o = offset(i, n);
+    Transform::translation(o.x, o.y, o.z)
+}
 
 /// The seed item `b` of a batch at `seed` draws with: irys's
 /// `gpu::pose::item_seed` and `vis::boundary_batch`'s, copied so the CPU
@@ -116,7 +144,7 @@ impl Fleet {
         let items = worlds * frames.len();
         let mut placements = vec![Placement::new(0, Transform::translation(0.0, 0.0, -50.0)).tinted(1.0)];
         for i in 0..items {
-            placements.push(Placement::new(1, Transform::translation(SPACING * i as f64, 0.0, 0.0)).tinted(0.7));
+            placements.push(Placement::new(1, shift(i, items)).tinted(0.7));
         }
         let mut scene = Scene::instanced(blas, placements, None, size, spp, view, 20.0);
         scene.nee = true;
@@ -132,7 +160,7 @@ impl Fleet {
     /// Item `i`'s camera: the base camera shifted with the item.
     fn cam(&self, i: usize) -> Cam {
         let (e, f, r, u, t) = self.cam0;
-        (e + Vec3::new(SPACING * i as f64, 0.0, 0.0), f, r, u, t)
+        (e + offset(i, self.items()), f, r, u, t)
     }
 
     /// Switch to the device. Builds the interior kernel on this scene.
@@ -159,10 +187,11 @@ impl Fleet {
 
     fn pose_all(&mut self, qs: &[Vec<f64>]) {
         let m = &self.plant.model;
+        let n = qs.len();
         let place: Vec<(usize, Transform)> = qs
             .iter()
             .enumerate()
-            .map(|(i, q)| (1 + i, Transform::translation(SPACING * i as f64, 0.0, 0.0).then(&pose_of(m, q))))
+            .map(|(i, q)| (1 + i, shift(i, n).then(&pose_of(m, q))))
             .collect();
         self.scene.place(&place);
     }
@@ -216,7 +245,7 @@ impl Fleet {
         let m = &self.plant.model;
         let rigs: Vec<Rig> = (0..b_n)
             .map(|i| {
-                let off = Transform::translation(SPACING * i as f64, 0.0, 0.0);
+                let off = shift(i, b_n);
                 Rig { moving: vec![1 + i], place: Box::new(move |q: &[f64]| vec![off.then(&pose_of(m, q))]) }
             })
             .collect();
@@ -230,9 +259,10 @@ impl Fleet {
         let mut tr = Duration::ZERO;
         let (ge, gi) = match &mut self.backend {
             Backend::Cpu => {
-                let mut k = Kernels::new(2 * n * b_n * self.scene.wavelengths, true);
                 let (ge, _) = vis::boundary_batch(&mut self.scene, edges, &items, n, es, |s| {
                     let t = Instant::now();
+                    // sized by the points frame (with NEE, twice the lanes)
+                    let mut k = Kernels::for_scene(s, true);
                     let l = prb::forward(s, &THETA_LOOK, es, &mut k).0;
                     tr = t.elapsed();
                     l
@@ -297,15 +327,20 @@ impl Fleet {
         let pv = self.pose_vjp(&qs, g, seed, tm);
         let t0 = Instant::now();
         let kf = self.frames.len();
+        let gqs: Vec<Vec<f64>> = pv.into_iter().map(|(ge, gi)| ge.iter().zip(&gi).map(|(a, b)| a + b).collect()).collect();
+        // one adjoint per item, each re-rolling from t = 0 (phyz-diff has no
+        // running-cost objective yet, §6 request 1): parallel over items.
+        use rayon::prelude::*;
+        let per: Vec<Result<Vec<f64>, String>> = gqs
+            .par_iter()
+            .enumerate()
+            .map(|(i, gq)| self.plant.vjp(&thetas[i / kf], self.frames[i % kf], gq))
+            .collect();
         let mut out = vec![vec![0.0; thetas[0].len()]; self.worlds];
-        let mut gqs = Vec::with_capacity(pv.len());
-        for (i, (ge, gi)) in pv.into_iter().enumerate() {
-            let gq: Vec<f64> = ge.iter().zip(&gi).map(|(a, b)| a + b).collect();
-            let (w, k) = (i / kf, i % kf);
-            for (o, d) in out[w].iter_mut().zip(self.plant.vjp(&thetas[w], self.frames[k], &gq)?) {
+        for (i, d) in per.into_iter().enumerate() {
+            for (o, d) in out[i / kf].iter_mut().zip(d?) {
                 *o += d;
             }
-            gqs.push(gq);
         }
         tm.adjoint += t0.elapsed();
         Ok((out, gqs))

@@ -87,6 +87,13 @@ fn main() {
     let gpu = args.iter().any(|a| a == "gpu");
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).and_then(|v| v.parse::<usize>().ok()));
     match args.get(1).map(String::as_str) {
+        #[cfg(feature = "gpu")]
+        Some("split") => {
+            let (truth, start) = (vec![1.0, 2.0], vec![0.7, 2.3]);
+            let mut f = fleet(1);
+            let g = residual(&mut f, &[start.clone()], &[truth]);
+            split(&mut f, &start, &g);
+        }
         Some("check") => check(opt("seeds").unwrap_or(12)),
         Some("fit") => {
             let n = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
@@ -154,6 +161,8 @@ fn check(seeds: usize) {
         show(&format!("{name} gradient, 1 world × 4 frames"), &tm, seeds as f64);
         per_seed.push(rows);
     }
+    #[cfg(feature = "gpu")]
+    split(&mut f, &start, &g);
     if per_seed.len() == 2 {
         // same seeds → same paths: the two backends should agree to round-off
         let mut worst_q: f64 = 0.0;
@@ -250,4 +259,47 @@ fn errs(th: &[Vec<f64>], truth: &[Vec<f64>]) -> Vec<f64> {
     let mut e: Vec<f64> = th.iter().zip(truth).map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()).collect();
     e.sort_by(f64::total_cmp);
     e
+}
+
+/// Edge and interior apart: GPU − CPU at the same seeds, per item and q
+/// component, against the CPU's own seed-to-seed spread.
+#[cfg(feature = "gpu")]
+fn split(f: &mut Fleet, start: &[f64], g: &[Vec<f64>]) {
+    let qs = f.qs(&[start.to_vec()]);
+    let seeds = 8u64;
+    let run = |f: &mut Fleet, gpu: bool| {
+        select(f, gpu);
+        (0..seeds).map(|sd| f.pose_vjp(&qs, g, 10 + sd, &mut Timing::default())).collect::<Vec<_>>()
+    };
+    let c = run(f, false);
+    let d = run(f, true);
+    for (term, pick) in [("edge", 0usize), ("interior", 1)] {
+        let (mut worst_rel, mut worst_z, mut at) = (0.0f64, 0.0f64, (0, 0));
+        for i in 0..qs.len() {
+            for j in 0..qs[0].len() {
+                let get = |r: &Vec<Vec<(Vec<f64>, Vec<f64>)>>, s: usize| if pick == 0 { r[s][i].0[j] } else { r[s][i].1[j] };
+                let cs: Vec<Vec<f64>> = (0..seeds as usize).map(|s| vec![get(&c, s)]).collect();
+                let (_, se) = stats(&cs);
+                let sd_one = se[0] * (seeds as f64).sqrt();
+                let big = (0..qs[0].len()).map(|jj| if pick == 0 { c[0][i].0[jj] } else { c[0][i].1[jj] }.abs()).fold(0.0, f64::max);
+                for s in 0..seeds as usize {
+                    let diff = (get(&d, s) - get(&c, s)).abs();
+                    if diff / big.max(1e-12) > worst_rel {
+                        worst_rel = diff / big.max(1e-12);
+                        at = (i, j);
+                    }
+                    worst_z = worst_z.max(diff / sd_one.max(1e-300));
+                }
+            }
+        }
+        for i in 0..qs.len() {
+            let big = (0..qs[0].len()).map(|jj| if pick == 0 { c[0][i].0[jj] } else { c[0][i].1[jj] }.abs()).fold(0.0, f64::max);
+            let w = (0..seeds as usize)
+                .flat_map(|s| (0..qs[0].len()).map(move |j| (s, j)))
+                .map(|(s, j)| if pick == 0 { (d[s][i].0[j] - c[s][i].0[j]).abs() } else { (d[s][i].1[j] - c[s][i].1[j]).abs() })
+                .fold(0.0, f64::max);
+            println!("split  {term} item {i} ({:.0} m out): worst |gpu−cpu| / item max {:.1e}", kosm_diff::fleet::offset(i, qs.len()).norm(), w / big.max(1e-12));
+        }
+        println!("split  {term}: worst |gpu−cpu| / item max {worst_rel:.1e} (item {}, q{}); worst |gpu−cpu| / one-seed σ {worst_z:.2}", at.0, at.1);
+    }
 }
