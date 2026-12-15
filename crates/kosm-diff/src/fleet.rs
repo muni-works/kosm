@@ -132,7 +132,20 @@ pub struct Fleet {
     pub n_edge: usize,
     cam0: Cam,
     edges: Option<Edges>,
+    /// CPU conductor programs by graph width: `Kernels::new` compiles C, so
+    /// building one per call would time the compiler, not the light.
+    kernels: Vec<(usize, Kernels)>,
     pub backend: Backend,
+}
+
+fn kernels_for(cache: &mut Vec<(usize, Kernels)>, width: usize) -> &mut Kernels {
+    match cache.iter().position(|(w, _)| *w == width) {
+        Some(j) => &mut cache[j].1,
+        None => {
+            cache.push((width, Kernels::new(width, true)));
+            &mut cache.last_mut().unwrap().1
+        }
+    }
 }
 
 impl Fleet {
@@ -150,7 +163,7 @@ impl Fleet {
         scene.nee = true;
         scene.depth = depth;
         let cam0 = scene.camera();
-        Fleet { plant, scene, worlds, frames, n_edge, cam0, edges: None, backend: Backend::Cpu }
+        Fleet { plant, scene, worlds, frames, n_edge, cam0, edges: None, kernels: Vec::new(), backend: Backend::Cpu }
     }
 
     pub fn items(&self) -> usize {
@@ -205,11 +218,6 @@ impl Fleet {
     pub fn render_qs(&mut self, qs: &[Vec<f64>], seed: u64) -> Vec<Vec<f64>> {
         self.pose_all(qs);
         let mut out = Vec::with_capacity(qs.len());
-        let mut k = match self.backend {
-            Backend::Cpu => Some(Kernels::for_scene(&self.scene, true)),
-            #[cfg(feature = "gpu")]
-            _ => None,
-        };
         #[cfg(feature = "gpu")]
         if let Backend::Gpu(d) = &mut self.backend {
             match &mut d.image {
@@ -222,7 +230,7 @@ impl Fleet {
             self.scene.set_camera(e, f, r, u, t);
             let sd = item_seed(seed, i);
             let l = match &mut self.backend {
-                Backend::Cpu => prb::forward(&self.scene, &THETA_LOOK, sd, k.as_mut().unwrap()).0,
+                Backend::Cpu => prb::forward(&self.scene, &THETA_LOOK, sd, kernels_for(&mut self.kernels, self.scene.graph_width())).0,
                 #[cfg(feature = "gpu")]
                 Backend::Gpu(d) => irys_diff::gpu::widen(&d.image.as_mut().unwrap().forward(&self.scene, &THETA_LOOK, sd)),
             };
@@ -259,11 +267,11 @@ impl Fleet {
         let mut tr = Duration::ZERO;
         let (ge, gi) = match &mut self.backend {
             Backend::Cpu => {
+                let cache = &mut self.kernels;
                 let (ge, _) = vis::boundary_batch(&mut self.scene, edges, &items, n, es, |s| {
                     let t = Instant::now();
                     // sized by the points frame (with NEE, twice the lanes)
-                    let mut k = Kernels::for_scene(s, true);
-                    let l = prb::forward(s, &THETA_LOOK, es, &mut k).0;
+                    let l = prb::forward(s, &THETA_LOOK, es, kernels_for(cache, s.graph_width())).0;
                     tr = t.elapsed();
                     l
                 });
