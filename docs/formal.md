@@ -306,8 +306,23 @@ of payoff for this API:
   CPU, and host-side edge sampling is the remainder. The edge term is
   therefore not what makes §7's 0.37 s per frame: the CPU interior term (f64
   duals over every path) is. That makes step 3 (the device interior term) the
-  one that matters for kosm-diff. Steps 2 and 3 are not started and have no
-  owner.
+  one that matters for kosm-diff.
+
+  Step 2 has a first cut on the same branch (79c3b1f):
+  - `vis::boundary_batch(scene, edges, &[BatchItem { rig, phi, camera,
+    d_img }], n, seed, trace)` returns every item's edge term from one trace
+    call.
+  - Each env's offset lives inside its rig and camera, which is §5's
+    "internal to the backend".
+  - It is checked against the CPU (< 2e-3 per item) and against central
+    differences.
+  - It is not faster yet. 90 % of the time goes to host-side
+    `EdgeSamples::new`, so the next lever is device edge sampling (GpuEdges).
+  - Replay over the batch for θ is untested.
+
+  Step 3, the device interior term, is not started and has no owner.
+  `pose_vjp_batch` in §5 maps onto `boundary_batch` plus a batched interior
+  term.
 
 Until those land, `kosm-diff` is a loop over worlds. The contract is the
 three signatures above, so a faster irys changes their bodies, not their
