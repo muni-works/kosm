@@ -1509,6 +1509,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "irys-core"
+version = "0.1.1"
+source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+dependencies = [
+ "tang",
+]
+
+[[package]]
+name = "irys-diff"
+version = "0.1.1"
+source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+dependencies = [
+ "irys-core",
+ "irys-light",
+ "irys-prims",
+ "libloading",
+ "rayon",
+ "tang",
+ "tang-compile 0.1.2",
+ "tang-expr 0.2.1",
+]
+
+[[package]]
+name = "irys-light"
+version = "0.1.1"
+source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+dependencies = [
+ "irys-core",
+ "rayon",
+ "tang",
+]
+
+[[package]]
+name = "irys-prims"
+version = "0.1.1"
+source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+dependencies = [
+ "irys-core",
+ "tang",
+]
+
+[[package]]
 name = "itertools"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1671,8 +1713,8 @@ dependencies = [
  "sha2",
  "tang",
  "tang-3dgs",
- "tang-compile",
- "tang-expr",
+ "tang-compile 0.1.0",
+ "tang-expr 0.1.1",
  "tang-gpu",
  "toml",
  "vcad",
@@ -1732,6 +1774,23 @@ dependencies = [
  "vcad-kernel-raytrace",
  "vcad-render",
  "wgpu 30.0.1",
+]
+
+[[package]]
+name = "kosm-diff"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "irys-core",
+ "irys-diff",
+ "irys-light",
+ "irys-prims",
+ "phyz-contact",
+ "phyz-diff",
+ "phyz-math",
+ "phyz-model",
+ "phyz-rigid",
+ "tang",
 ]
 
 [[package]]
@@ -2722,7 +2781,7 @@ dependencies = [
  "phyz-model",
  "phyz-rigid",
  "tang",
- "tang-expr",
+ "tang-expr 0.1.1",
  "tang-la",
 ]
 
@@ -3660,7 +3719,7 @@ dependencies = [
  "bytemuck",
  "pollster 0.4.0",
  "tang",
- "tang-expr",
+ "tang-expr 0.1.1",
  "tang-gpu",
  "tang-tensor",
  "wgpu 25.0.2",
@@ -3672,13 +3731,33 @@ version = "0.1.0"
 source = "git+https://github.com/ecto/tang?rev=bfc8003#bfc8003b08d29a2bb1f62b00c771d59a2d9fc3bd"
 dependencies = [
  "tang",
- "tang-expr",
+ "tang-expr 0.1.1",
+]
+
+[[package]]
+name = "tang-compile"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9a7ac7780510ab6347099aec6c4f486ade33cb95e0b3e89f695594f77efb7a9"
+dependencies = [
+ "tang",
+ "tang-expr 0.2.1",
+ "tang-sparse",
 ]
 
 [[package]]
 name = "tang-expr"
 version = "0.1.1"
 source = "git+https://github.com/ecto/tang?rev=bfc8003#bfc8003b08d29a2bb1f62b00c771d59a2d9fc3bd"
+dependencies = [
+ "tang",
+]
+
+[[package]]
+name = "tang-expr"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ad11fb76107a64119b056c107d9450a7be100e1dce3cc5d9f696146995631c8"
 dependencies = [
  "tang",
 ]
@@ -3693,8 +3772,8 @@ dependencies = [
  "pollster 0.4.0",
  "safetensors",
  "tang",
- "tang-compile",
- "tang-expr",
+ "tang-compile 0.1.0",
+ "tang-expr 0.1.1",
  "wgpu 25.0.2",
 ]
 
@@ -3704,6 +3783,16 @@ version = "0.1.1"
 source = "git+https://github.com/ecto/tang?rev=bfc8003#bfc8003b08d29a2bb1f62b00c771d59a2d9fc3bd"
 dependencies = [
  "tang",
+]
+
+[[package]]
+name = "tang-sparse"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4321a046999856f3f6c1d4b29446126c1358f40e5cc330a5fe0224c5ae81e916"
+dependencies = [
+ "tang",
+ "tang-la",
 ]
 
 [[package]]
@@ -3994,7 +4083,7 @@ dependencies = [
  "rstar",
  "serde",
  "serde_json",
- "tang-expr",
+ "tang-expr 0.1.1",
  "thiserror 2.0.20",
  "toml",
  "vcad-ecad-package",
@@ -4198,7 +4287,7 @@ checksum = "22707aca1db91e2f30f4016f5909b7fcc6ed97653154cc716528e1edee1eec80"
 dependencies = [
  "slotmap",
  "tang",
- "tang-expr",
+ "tang-expr 0.1.1",
  "tang-la",
  "thiserror 2.0.20",
  "vcad-kernel-math",
@@ -4335,7 +4424,7 @@ dependencies = [
  "bytemuck",
  "kosm-render",
  "pollster 0.4.0",
- "tang-expr",
+ "tang-expr 0.1.1",
  "thiserror 2.0.20",
  "wasm-bindgen",
  "wasm-bindgen-futures",
