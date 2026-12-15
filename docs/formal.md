@@ -257,6 +257,23 @@ of payoff for this API:
 3. **GPU interior term with rig tangents.** Today `interior::interior` is CPU
    f64 duals, and it is the second cost in §7.
 
+**Reconciled with irys-fast's draft** (irys branch
+`claude/gracious-cori-d313db`, shared note `irys-train-batch-api.md`):
+- **Forward observations.** `GpuLook::set_instances` puts N envs in one TLAS,
+  40 m apart, and `Sensor::render` / `render_cameras` makes one dispatch
+  over camera × pixel. That is `render_batch` in §2a, and it satisfies
+  `Renderer::render_batch`.
+- **The 40 m spacing is the backend's business.** A `Frame`'s `Pose` stays
+  in the one world frame (ground at 0). The irys backend adds `e · 40 m` to
+  every placement of env `e`, and to that env's camera, internally. No
+  consumer ever sees the offset. That is §1's rule applied to batches.
+- **Gradients.** Gradients stay on `GpuPrb`, per scene. The batched replay
+  (`pose_vjp_batch`) is not started. It is the piece training needs most
+  after the forward pass, because §7's cost is all gradient.
+- **Device constraint.** `GpuLook`'s `trace` does not compile on NVIDIA
+  Vulkan. RGB batches therefore run on Metal only for now; depth and AOVs
+  work everywhere.
+
 Until those land, `kosm-diff` is a loop over worlds. The contract is the
 three signatures above, so a faster irys changes their bodies, not their
 callers. The proposal is also in the shared notes folder (`formal-batch-api.md`) for
