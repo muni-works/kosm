@@ -84,8 +84,22 @@ pub enum Pose {
 /// One frame to draw: a pose at a time.
 pub struct Frame { pub t: f64, pub pose: Pose }
 
-/// A pinhole. `vfov` is the full vertical field of view, in radians.
-pub struct Camera { pub eye: [f64; 3], pub target: [f64; 3], pub up: [f64; 3], pub vfov: f64, pub w: u32, pub h: u32 }
+/// A calibrated camera, matching irys's `look::Pinhole` (OpenCV): intrinsics in
+/// pixels, Brown–Conrady radial distortion, and the camera's pose. OpenCV camera
+/// axes (x right, y down, z forward); the pose is camera → world in the one SI,
+/// z-up world frame.
+pub struct Camera {
+    pub w: u32, pub h: u32,
+    pub fx: f64, pub fy: f64, pub cx: f64, pub cy: f64,   // pixels; cx, cy need not be the centre
+    pub k1: f64, pub k2: f64,                             // radial distortion, 0 for an ideal pinhole
+    pub cam_to_world: Iso3,
+}
+
+impl Camera {
+    /// Convenience: a centred, undistorted pinhole from look-at. `vfov` is the
+    /// full vertical field of view in radians; fy = fx = (h/2)/tan(vfov/2).
+    pub fn look_at(eye: [f64; 3], target: [f64; 3], up: [f64; 3], vfov: f64, w: u32, h: u32) -> Self;
+}
 
 /// Static geometry and look, built once. Robot link meshes are bound to
 /// model body indices; everything else (room boxes, floor) is static.
@@ -116,6 +130,13 @@ The rules behind these types:
   target: `prb::forward` + `image` for frames, and the same `Stage` →
   `Scene::instanced` (one BLAS per mesh, one placement per binding) gives
   the gradients of §3 for free.
+- **Cameras are calibrated, not idealised.** The K1's eye has cx 280.7
+  against a centre of 272 and k1 +0.013 (irys-eyes, ipse #115). A centred
+  look-at pinhole cannot describe it. `Camera` is OpenCV intrinsics plus
+  distortion plus a pose, so it maps one-to-one onto irys's `look::Pinhole`
+  and irys-fast's batched `Sensor`. Look-at is a constructor, nothing more.
+  `project` applies the same distortion the renderer does, so an overlay
+  anchor and the rendered pixel agree.
 - **Outside the trait.** 2D overlays (captions, HUD) are drawn into the
   returned RGBA by the caller. The mp4 sink (ffmpeg) stays with the caller
   too. Camera rigs (orbit, follow, cut) are functions `t → Camera` on the
