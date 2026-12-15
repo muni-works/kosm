@@ -434,6 +434,50 @@ yet.
 
 The K1 joint-angle trajectory was not attempted (§8).
 
+## 7b. The chain on the device: `kosm_diff::fleet`
+
+`cargo run --release -p kosm-diff --example fleet --features gpu -- check | fit N [gpu]`
+
+`Fleet` is §5's batched API on the spike's ballistic box: N worlds × K
+frames are one batch of items. Each item gets its own box placement, offset
+40 m in x, with its camera offset the same way.
+- `pose_vjp` = irys `vis::boundary_batch` (one pair trace for every item)
+  + `gpu::pose::interior_batch` (one dispatch).
+- Then one phyz adjoint per item.
+- `Backend::Cpu` is the reference. It uses the same estimator and the same
+  per-item seeds with `prb::forward` and `interior::interior`.
+- `Backend::Gpu` (feature `gpu`) uses `GpuPrb` and `GpuInterior`. Frames
+  are rendered on the device too.
+
+irys is pinned to `bd12167`, the tip of `claude/gracious-cori-d313db`. That
+is not irys main. At that rev, irys-diff does not compile without
+`gpu` + `assets` (`look::train` is ungated), so kosm-diff always turns on
+both and gates its own device code instead.
+
+**Pre-registered (written before any run, 2026-12-15).**
+1. *Agreement.* For the same seeds, GPU vs CPU `∂ℒ/∂q` per item agrees to
+   ≤ 1e-3, relative to the item's largest component (f32 vs f64, same
+   paths). Each backend agrees with whole-pipeline central differences on
+   `dℒ/dvx₀` at |z| < 3. `dℒ/dvz₀` is expected to keep §7's 3σ bias,
+   since nothing here touches it.
+2. *Single fit.* N = 1 from (0.7, 2.3) reaches within 0.02 of (1, 2) in
+   40 iterations on both backends.
+3. *Batch fit.* N = 64:
+   - truths are vx₀ ~ U[0.8, 1.2] and vz₀ ~ U[1.8, 2.2] (fixed xorshift
+     seed);
+   - each start is its truth + (−0.3, +0.3);
+   - 40 Adam iterations at lr 0.03, all 256 items in one batch per step.
+   Success means at least 58/64 worlds end within 0.05 of their truth, with
+   a median under 0.02.
+4. *Batch win.* GPU wall time per world-step (render + gradient) at N = 64
+   is ≥ 10× below the CPU's at N = 64, and below the GPU's own at N = 1.
+   The CPU at N = 64 is timed over 3 iterations, not run to convergence.
+   Predicted bottleneck after the move: host-side edge sampling
+   (`EdgeSamples::new`), which irys-fast measured at 90 % of
+   `boundary_batch`.
+
+**Results.** Not run yet.
+
 ## 8. What blocks the full K1 case
 
 - **The K1 is not a kosm `Model` yet.** It lives in phyz's examples

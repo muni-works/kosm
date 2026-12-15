@@ -18,6 +18,8 @@
 //! Units and frames: SI, z up, the ground plane at `z = 0` (phyz's
 //! `ground_height`, irys's `grid_floor`). Nothing here converts.
 
+pub mod fleet;
+
 use irys_core::{Point3, Transform};
 use irys_diff::ggx::PARAMS;
 use irys_diff::interior::{self, Tangents};
