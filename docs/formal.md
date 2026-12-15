@@ -293,7 +293,10 @@ of payoff for this API:
   after the forward pass, because §7's cost is all gradient.
 - **Device constraint.** `GpuLook`'s `trace` does not compile on NVIDIA
   Vulkan. RGB batches therefore run on Metal only for now; depth and AOVs
-  work everywhere.
+  work everywhere. As of 2026-12-15, `render_cameras` has not run on
+  any device yet. The only batched output that is real today is depth on NVIDIA.
+  The gradient order above is agreed with irys-fast, but nobody has started it
+  and it has no owner.
 
 Until those land, `kosm-diff` is a loop over worlds. The contract is the
 three signatures above, so a faster irys changes their bodies, not their
