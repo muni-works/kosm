@@ -301,14 +301,14 @@ of payoff for this API:
   - pass `|s| gpu::widen(&gp.forward(s, &θ, seed))` as `vis::boundary`'s
     `trace`.
 
-  It is checked against central differences on a box. At 40 × 30 with 8192
+  It is checked against central differences on a box (13fee6d). At 40 × 30 with 8192
   edge samples it takes 10.4 ms per gradient on the device and 17.3 ms on the
   CPU, and host-side edge sampling is the remainder. The edge term is
   therefore not what makes §7's 0.37 s per frame: the CPU interior term (f64
   duals over every path) is. That makes step 3 (the device interior term) the
   one that matters for kosm-diff.
 
-  Step 2 has a first cut on the same branch (79c3b1f):
+  Step 2 has a first cut on the same branch (b3a1b1f):
   - `vis::boundary_batch(scene, edges, &[BatchItem { rig, phi, camera,
     d_img }], n, seed, trace)` returns every item's edge term from one trace
     call.
