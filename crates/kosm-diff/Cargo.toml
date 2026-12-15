@@ -1,0 +1,27 @@
+[package]
+name = "kosm-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "kosm's end-to-end gradient: phyz's convex-contact adjoint composed with irys-diff's pixel gradients"
+# irys-diff is `publish = false` (tang-compile is a git dependency), so this
+# crate cannot publish either until both do.
+publish = false
+
+[dependencies]
+phyz-math.workspace = true
+phyz-model.workspace = true
+phyz-rigid.workspace = true
+phyz-contact.workspace = true
+phyz-diff.workspace = true
+# irys at a pushed rev of main. Same tang rev (bfc8003) as this workspace, so
+# the graph keeps one `tang`.
+irys-diff  = { git = "https://github.com/ecto/irys", rev = "5e09686" }
+irys-core  = { git = "https://github.com/ecto/irys", rev = "5e09686" }
+irys-light = { git = "https://github.com/ecto/irys", rev = "5e09686" }
+irys-prims = { git = "https://github.com/ecto/irys", rev = "5e09686" }
+tang.workspace = true
+
+[dev-dependencies]
+image.workspace = true

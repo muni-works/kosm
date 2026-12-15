@@ -1,0 +1,393 @@
+# kosm, formally: one differentiable simulator from phyz and irys
+
+*Written 2026-12-15. architecture.md says why there are three nouns; this says
+what the arrows between them are, as functions with derivatives, once the
+light is irys's and the physics is phyz's. The proof is `crates/kosm-diff`.
+Its numbers are at the end, with what failed.*
+
+## 1. The objects
+
+**Params `θ`.** The quantities being identified or trained. Some belong to
+the physics: initial state `(q₀, v₀)`, open-loop controls `u_t`, inertias
+`π_b`, friction `μ`, restitution. Some belong to the light: the BSDF finish
+`θ_look`, albedos, the camera `c`. A policy's weights are params too; they
+reach the physics only through `u_t`.
+
+**State `s_t = (q_t, v_t)`.** phyz's generalized coordinates. For a free
+joint, `q = [r_x, r_y, r_z, x, y, z]` (exp-coords of the child→parent
+rotation first, then position) and `v = [ω; v]`, angular first. This is
+phyz's convention and nothing in kosm re-packs it. phyz-diff's private
+`DofLayout` packs a free joint as `[x, y, z, quat]`, but that layout never
+leaves phyz.
+
+**Scene graph `G`.** One graph, read by both engines. Each node is a body
+`b` with:
+- an inertia, colliders, and a contact material for phyz;
+- a mesh, a surface, and a tint for irys;
+- one pose `X_b(q) ∈ SE(3)`, body → world, computed by phyz's forward
+  kinematics and nowhere else.
+
+The static nodes (floor, walls) have fixed poses. The camera is a node whose
+pose is a param, not a state.
+
+**Units and frames are fixed.**
+- SI: metres, kilograms, seconds, radians.
+- z up, gravity `(0, 0, −9.81)`, the ground plane at `z = 0` (phyz's
+  `ground_height`, irys's `grid_floor`).
+- Authoring in vcad is millimetres and degrees. `kosm::scene::MM` is the only
+  place the two systems meet, and it sits *before* the graph. Nothing inside
+  `G` is in millimetres.
+- A body's pose is body → world. The mesh irys draws is in the same body
+  frame phyz integrates. There is no separate "visual origin" offset. If a
+  mesh is authored elsewhere, its offset is baked into the mesh when the
+  graph is built, never applied at draw time.
+
+These rules exist because of a near-miss. ipse's film tool read a K1 get-up
+trajectory's raw `q` and saw the standing trunk at 2.4 m, so it re-seated
+the robot on the floor every frame. The trajectories were in fact ground-at-0:
+FK put the lowest point over the clip at −0.014 m. The bug was reading a bare
+array with the wrong layout in mind (§2a). Two defences follow.
+
+- **One pose function.** The renderer places body `b` by `pose_of(model, q)`,
+  which is phyz's FK. Nobody else decodes `q`. In kosm-diff this function
+  reads the matrix off three mapped points, so it cannot silently assume
+  whether phyz stores `X_world→body` or its inverse.
+- **A projection check.** Before any gradient or frame is trusted, project a
+  body's origin at a known `q` with the renderer's own camera and confirm the
+  frame shows the body at that pixel (`chain.rs` step 0).
+
+## 2a. The render seam: `Pose`, `Frame`, `Camera`, `Renderer`
+
+These types are for every consumer that draws a phyz world: the
+differentiable chain, kosm's sims, and ipse's film kit (brain_render). They
+belong in `kosm::render_seam`. This section is the contract, and the types
+land with the film kit's move into kosm.
+
+```rust
+/// How a q vector is laid out. Never a bare array: a pose names its layout.
+pub enum QLayout {
+    /// phyz `State::q`: free joint [rx, ry, rz (exp-coords, child→parent), x, y, z], then joints.
+    PhyzState,
+    /// phyz-diff's private rollout packing: free joint [x, y, z, qw, qx, qy, qz], then joints.
+    /// Accepted only at the boundary, converted to PhyzState on the way in.
+    XyzQuatWxyz,
+}
+
+/// The scene's state at one instant. SI, z up, ground at z = 0.
+pub enum Pose {
+    /// Generalized coordinates of a known model. FK (phyz's) gives link poses.
+    Q { layout: QLayout, q: Vec<f64> },
+    /// World poses per link, body → world, metres; index = model body index.
+    Links(Vec<Iso3>),           // Iso3 = rotation (unit quat wxyz) + translation (m)
+}
+
+/// One frame to draw: a pose at a time.
+pub struct Frame { pub t: f64, pub pose: Pose }
+
+/// A pinhole. `vfov` is the full vertical field of view, in radians.
+pub struct Camera { pub eye: [f64; 3], pub target: [f64; 3], pub up: [f64; 3], pub vfov: f64, pub w: u32, pub h: u32 }
+
+/// Static geometry and look, built once. Robot link meshes are bound to
+/// model body indices; everything else (room boxes, floor) is static.
+pub struct Stage { /* meshes in body frames, albedo/material per mesh, binding: mesh → body | static */ }
+
+pub trait Renderer {
+    /// Draw `frame` into `rgba` (w·h·4, row-major, top row first).
+    fn render(&mut self, stage: &Stage, frame: &Frame, cam: &Camera, rgba: &mut [u8]);
+    /// Optional; the default loops over `render`.
+    fn render_batch(&mut self, stage: &Stage, frames: &[Frame], cam: &Camera, out: &mut [Vec<u8>]) { /* … */ }
+}
+
+/// Overlay anchoring: a link's world pose, and a world point → pixel.
+pub fn link_pose(stage: &Stage, frame: &Frame, body: usize) -> Iso3;
+pub fn project(cam: &Camera, p: [f64; 3]) -> Option<[f64; 2]>;   // pixel coords, origin top-left
+```
+
+The rules behind these types:
+- **Self-describing poses.** `Pose::Q` always carries its `QLayout`. The
+  angular-first and xyz-first conventions have already cost one debugging
+  round between two sessions. Conversion happens once, at the boundary.
+- **One world frame.** Ground is at z = 0 for every renderer and every
+  trajectory, and no renderer re-seats or offsets a body. If a trajectory
+  floats or sinks, that is a bug in the trajectory, and the projection check
+  catches it.
+- **Backends.** `phyz_camera` (wgpu, about 19 ms/frame at 1080p with 2×
+  supersampling in the film kit) is the interim `Renderer`. irys is the
+  target: `prb::forward` + `image` for frames, and the same `Stage` →
+  `Scene::instanced` (one BLAS per mesh, one placement per binding) gives
+  the gradients of §3 for free.
+- **Outside the trait.** 2D overlays (captions, HUD) are drawn into the
+  returned RGBA by the caller. The mp4 sink (ffmpeg) stays with the caller
+  too. Camera rigs (orbit, follow, cut) are functions `t → Camera` on the
+  caller's side.
+
+## 2. The step
+
+```text
+s_{t+1} = P(s_t, u_t; θ_phys)                 phyz: convex contact, semi-implicit Euler
+I_k     = R(X(q_{t_k}), c; θ_look, ξ_k)        irys: path-traced frame at time t_k, random numbers ξ_k
+ℒ       = Σ_k ℓ(I_k, I*_k)  (+ state terms)    a loss lens over the frames
+```
+
+`P` is `phyz::Simulator::step_with_contacts`. `ConvexContactRollout` uses the
+same function, so the forward pass of a gradient and a plain rollout are
+identical. `R` is irys-diff's CPU wavefront (`prb::forward` → `prb::image`).
+Its GPU twin is `irys_diff::gpu::GpuPrb`. Frames are taken at chosen steps
+`t_k`, not at every physics step: physics runs at 1 kHz and a camera at 30
+to 60 Hz.
+
+In kosm's three nouns:
+- `P` is a `Step`;
+- `R` is a `Lens`, the camera;
+- `ℓ` is a `Lens` over the lens's output.
+
+Nothing here adds a fourth noun.
+
+## 3. The gradient chain
+
+```text
+dℒ/dθ = Σ_k  ∂ℒ/∂I_k · ∂I_k/∂q_{t_k} · ∂q_{t_k}/∂θ      (+ ∂ℒ/∂I_k · ∂I_k/∂θ_look,c directly)
+              └──────── irys ───────┘  └──── phyz ────┘
+```
+
+The two engines meet at `q`. Each side is a vector–Jacobian product, and
+neither side ever builds a Jacobian.
+
+**The irys side, `g_k = ∂ℒ/∂q_{t_k}`.** Call `irys_diff::vis::Rig { moving,
+place: q ↦ [pose_of(q)] }`. irys then gives two terms:
+- `vis::boundary`: Li et al.'s edge sampling. Silhouettes and creases move
+  with `q`, and this covers the jumps.
+- `interior::interior`: path replay with dual tangents through the rig
+  transform. Shading changes at a fixed pixel, and this covers that.
+
+Their sum is the pose gradient. The camera `c` and the look `θ_look` have
+their own irys channels: `vis::CameraRig`, `Tangents::camera`, PRB on `θ`.
+
+**The phyz side.** Call `phyz_diff::convex_adjoint_gradient` with a
+`FinalStateObjective` whose gradient is `(g_k, 0)`. One backward pass
+returns `dℒ/dq₀`, `dℒ/dv₀`, `dℒ/du_t` for every `t`, `dℒ/dπ_b`, `dℒ/dμ` and
+`dℒ/de`. These are exact for the convex contact model, and the call errors
+instead of returning a wrong gradient.
+
+**Where tang sits.** tang is the scalar under both sides:
+- phyz's step adjoint is a tang-expr graph;
+- irys's BSDF kernels are tang tensor-IR graphs, compiled to C;
+- irys's interior term is a dual trace.
+
+At `bfc8003`, kosm, irys and phyz all resolve one `tang`, so a `tang::Scalar`
+crosses the seam as one trait. The composition itself is plain f64 vectors
+at `q`. It does not need to be a tang graph: each side already closes its
+own adjoint, and the seam is just one vector, `g_k`.
+
+**Multi-frame losses.** `FinalStateObjective` sees only `s_T`. A loss over
+frames `t_1 < … < t_K` therefore takes K adjoint passes, one per prefix
+rollout, and sums them. That is O(K·T) physics instead of O(T). phyz should
+accept a running cost `Σ_t c_t(s_t)` and add `∂c_t/∂s_t` into the adjoint
+state at each `t`. This is the first API request in §6. Physics is cheap next
+to light (§7), so the spike lives with the K passes.
+
+## 4. What is differentiable
+
+| Arrow | Status | Notes |
+|---|---|---|
+| free flight, joints, gravity, PD | exact | phyz adjoint = FD to 1e-6 (§7) |
+| contact, sliding | exact for the *convex* model | `ContactSolverConfig::gradients()` smooths; `simulation()` is the shipped physics |
+| contact, sticking | zero by construction | a sticking contact is inside the cone; `dℒ/dμ = 0` there. True, not a bug, and a trap for friction sysid |
+| contact make/break | not differentiable | an impact time is a discontinuity in `θ`; the adjoint gives the derivative of the branch you are on |
+| shading at a fixed pixel (`∂I/∂θ_look`, interior pose term) | exact in expectation | PRB, unbiased, Monte Carlo noise only |
+| primary silhouettes and creases | unbiased estimator | edge sampling; needs the scene's edges not to be degenerate (below) |
+| moving shadows, reflections, refraction of moving things | **missing or approximate** | secondary discontinuities: irys phase 2f samples one secondary edge per path vertex (`interior_with(.., Some(sec))`); it is measured, not gated |
+| two meshes interpenetrating | approximate | an intersection curve is no triangle's edge; phase 2f's `curves` adds it, CPU only |
+| transparent/glass bodies' pose | not wired | dielectrics exist in irys; their pose gradient is not gated |
+| camera intrinsics, pose | exact estimator | `vis::CameraRig`, not used by the spike |
+
+**Where it stops.** The gradient is the derivative of the *expected* image
+under the *convex* contact model, on the contact branch the nominal rollout
+took. It does not see:
+- the moment a contact makes or breaks;
+- a shadow edge sweeping across the floor (unless phase 2f's estimator is
+  on);
+- anything an L2 loss cannot see. Once the rendered silhouette no longer
+  overlaps the target's, the L2 gradient is zero. Basins are a property of
+  the loss, not the chain. Section 7 reports the basin we used.
+
+**A degeneracy the spike hit.** An axis-aligned box seen face-on has side
+faces edge-on to the camera. Two silhouettes then fall on one screen line,
+and the edge sampler counts the jump twice. Measured, the edge term in `x`
+came out at −1.40 against central differences of −0.83 (k = 32, converged).
+Rolling the box off-axis fixed it: −0.385 ± 0.011 against −0.370 ± 0.014.
+irys's own tests pre-roll every box for this reason. For the K1, this means
+CAD meshes with faces parallel to the view axis will bias the estimator.
+Either irys de-duplicates coincident screen-space edges, or kosm checks for
+the case. It is the second request in §6.
+
+## 5. The batched API training needs
+
+architecture.md rule: a batch is `Vec<World>`, and `step_batch` maps over it
+with rayon. The differentiable sim adds three batched calls:
+
+```rust
+/// N worlds forward, frames at `ts`, one image per (world, frame).
+fn render_batch(worlds: &[Trajectory], ts: &[usize], cam: &Camera, seed: u64) -> Vec<Vec<Image>>;
+
+/// Given ∂ℒ/∂I per (world, frame), ∂ℒ/∂q per (world, frame): edge + interior.
+fn pose_vjp_batch(worlds: &[Trajectory], ts: &[usize], d_img: &[Vec<Image>], seed: u64) -> Vec<Vec<DVec>>;
+
+/// Given ∂ℒ/∂q per frame, ∂ℒ/∂(θ_phys) per world: one adjoint each (or one, with a running cost).
+fn physics_vjp_batch(rollouts: &[ConvexContactRollout], g: &[Vec<DVec>]) -> Vec<PhysGrads>;
+```
+
+Why this split:
+- **Physics** batches trivially, one rollout per core.
+- **Light** batches by packing lanes. irys's wavefront is one kernel over
+  lanes, so N worlds × K frames × paths is one dispatch, not N·K. That
+  requires the TLAS to hold N·K pose sets. Today `Scene::place` rebuilds the
+  one TLAS per pose, so a batch is N·K rebuilds and N·K dispatches.
+- The edge term's pair trace is also lanes (`set_points`), so it packs the
+  same way.
+
+What `irys-fast` (the parallel speed session) is asked to provide, in order
+of payoff for this API:
+1. **Multi-scene dispatch.** One `forward`/`replay` call over B independent
+   `(placements, camera)` sets sharing BLASes. That is a TLAS per item or one
+   TLAS with an item id, and lanes tagged by item.
+2. **GPU edge term.** `vis::boundary` traces its pairs on whatever `trace`
+   closure it is given. The GPU `GpuPrb::forward` in point mode is that
+   closure. Measure it.
+3. **GPU interior term with rig tangents.** Today `interior::interior` is CPU
+   f64 duals, and it is the second cost in §7.
+
+Until those land, `kosm-diff` is a loop over worlds. The contract is the
+three signatures above, so a faster irys changes their bodies, not their
+callers. The proposal is also in the shared notes folder (`formal-batch-api.md`) for
+irys-fast.
+
+## 6. Requests to the other repos (none made yet)
+
+No public API in phyz or irys was changed for this work.
+
+1. **phyz-diff: running-cost objective.** Add `Σ_t c_t(s_t)` with
+   `∂c_t/∂s_t` injected into the adjoint at `t`. This turns K-frame losses
+   into one pass.
+2. **phyz-diff: re-export `convex_rollout_objective_and_state`.** It is
+   `pub` in `contact_adjoint.rs` but not exported from the root at 0.4.1.
+   kosm-diff recovers the final `q` through the objective closure instead.
+3. **irys-diff: degenerate edges.** Either de-duplicate collinear
+   screen-space silhouettes from edge-on faces, or flag them. See §4.
+4. **irys-diff: publish.** irys-diff is `publish = false` until tang-compile
+   publishes, so kosm-diff takes it by git rev (`ecto/irys@5e09686`) and
+   cannot publish either.
+5. **irys: batched dispatch.** See §5.
+
+## 7. The proof: `crates/kosm-diff`
+
+`cargo run --release -p kosm-diff --example chain [ballistic|slide|probe] [quick]`
+
+Setup: one box (free joint, 0.5 kg) and an irys scene with that box as a
+placement. The frame is 48 × 36 at 4 spp, path depth 2, NEE on. There are 4
+frames at t = 0.1, 0.2, 0.3, 0.4 s with dt = 1 ms. The pose seam is
+`pose_of`. The gradient check uses a linear loss `ℒ = Σ_k ⟨g_k, I_k⟩`, with
+`g_k = 2(I(θ_start) − I(θ_true))` rendered at 256 spp and frozen. That is the
+L2 residual with its noise rendered out. The reference is central
+differences of the whole pipeline: `θ ± h → rollout → pose → render`, with
+each pixel integrated over k² fixed R2 points and common random numbers.
+Estimates are mean ± standard error over seeds, and z is the difference over
+their combined error.
+
+Release build, M-series CPU, one process. The full log comes from
+`chain` with no arguments, 6 min 23 s in total.
+
+**Ballistic: θ = (vx₀, vz₀), box tilted off-axis, sky only.** The chain
+works.
+
+| check | estimate | reference | agreement |
+|---|---|---|---|
+| phyz adjoint `d(x+z)_T/dθ` | +5.397201e-1, +1.635949e-1 | FD +5.397197e-1, +1.635945e-1 | 1e-6 rel |
+| irys `∂ℒ/∂x` at t = 0.4 s | −0.385 ± 0.011 | CD −0.370 ± 0.014 | z −0.85 |
+| irys `∂ℒ/∂z` | +0.293 ± 0.016 | CD +0.310 ± 0.019 | z −0.69 |
+| chain `dℒ/dvx₀` | −0.4787 ± 0.0086 | CD −0.4854 ± 0.014 | 1.4 %, z +0.41 |
+| chain `dℒ/dvz₀` | +0.8804 ± 0.0083 | CD +0.9198 ± 0.0092 | **4.3 %, z −3.2** |
+
+The second chain row is a small bias at 3σ that is not explained yet.
+Candidates:
+- the `vz` CD step (h = 0.01 moves the box 0.1 px, while R2 points are 1/32
+  px apart);
+- the irys `z` component, which runs low by the same sign.
+
+In the irys-only check, the interior term is ≈ 0 because a pure translation
+of a diffuse box under a sky does not change shading at a fixed pixel. The
+gradient is all edge term.
+
+**Recovery:** Adam (lr 0.03) on the live L2 against target frames (4 frames,
+seed independent of the fit's). From (0.7, 2.3), it reached **(1.0014,
+2.0092)** in 40 iterations, against a true (1.0, 2.0), in 70 s. The L2 curve
+is flat to the eye: at 4 spp, the noise floor of two independent images
+(about 57) dominates the excess. The parameters, not the loss, show
+convergence. The basin is wherever the silhouettes overlap. The start was
+picked with the box displaced by under one box width per frame, and no basin
+scan has been run.
+
+**Cost per step:** 48 × 36 at 4 spp, 4096 edge samples, CPU:
+- 0.37 s per frame for one gradient estimate (edge + interior + one adjoint
+  prefix rollout);
+- 1.5 s per 4-frame estimate;
+- phyz's share is negligible, milliseconds for 400 steps.
+
+The light is the cost, and it scales with pixels × spp + edge samples.
+
+**Slide: θ = (vx₀, μ), box yawed, flat on a floor. This failed.**
+- phyz is still exact: `d(x+z)_T/dθ` +0.3301343 vs FD +0.3301342, and
+  −0.5844539 vs −0.5844538 (μ, sliding throughout).
+- The pixel side is wrong by an order of magnitude:
+  - irys `∂ℒ/∂x` −0.70 ± 0.13 vs CD −7.74 ± 0.27 (z 24);
+  - chain `dℒ/dvx₀` −1.15 vs CD −10.6;
+  - chain `dℒ/dμ` +0.27 vs CD +12.0.
+
+What changes from the ballistic case is that the box now sits on the floor.
+- Its bottom face is coplanar with the floor, and its contact line is an
+  intersection curve, not a triangle edge.
+- It casts a shadow that moves with it.
+
+Neither is in the gradient that `vis::boundary + interior` computes, and the
+reference says they carry about 90 % of the signal. That is §4's
+"approximate" rows measured: for a body on the ground, the missing terms
+dominate. The fit also stopped at iteration 1, because phyz refused a
+non-KKT contact solve (residual 1.1e-7 after 40 iterations). That is the
+adjoint doing what it promises, and it needs a retry or a looser tolerance in
+the fit loop. Next steps:
+- turn on phase 2f's `interior_with(.., Some(Secondary))` and `curves` and
+  measure again;
+- lift the box 1 mm to separate the coplanar case from the shadow.
+
+**Video:** `docs/media/chain-fit.mp4` (10 s, irys-rendered,
+`--example film`). It shows the target trail on the left and the fit's
+current trail on the right, with v₀ converging, the L2 curve, and the FD
+agreement. It is the ballistic case, because the slide case does not fit
+yet.
+
+The K1 joint-angle trajectory was not attempted (§8).
+
+## 8. What blocks the full K1 case
+
+- **The K1 is not a kosm `Model` yet.** It lives in phyz's examples
+  (`phyz-diff/examples/common/ipse_rig.rs`, a rig file). Its controller step
+  is the *traced* `ContactStep` (PD law, 8 Hz actuator stage, delays), not
+  `ConvexContactRollout`. The chain needs one rollout type with an adjoint
+  that covers PD, actuators and multi-point foot contact, exposed from phyz
+  as a library API rather than an example. Then `Knob::Ctrl(t, j)` and
+  `Knob::Q0(j)` give the joint-angle trajectory, and the rest of kosm-diff is
+  unchanged: `Rig` already moves many placements, and `pose_of` becomes FK
+  per link.
+- **The meshes.** The K1's CAD links have long faces parallel to the body
+  axes, which is exactly §4's degenerate case. The spike's box needed
+  rolling to get an unbiased edge term. The CAD links cannot be rolled, so
+  this needs fixing in irys first.
+- **Contact with the floor in the image.** Feet touching the floor are an
+  intersection curve, plus a moving shadow. Both are the "approximate" rows
+  in §4. A sysid on real frames sees both.
+- **Cost.** About 30 links × K frames per step on the CPU (§7's per-frame
+  cost times the edge-candidate count) is minutes per gradient. That is the
+  batched GPU path in §5, the irys-fast session's work.
+- **Real frames.** The camera's intrinsics and pose on the robot
+  (irys-eyes) have to reach the `Eye` in the same SI, z-up frame. §1's
+  projection check is the test for that handoff.
