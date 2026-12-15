@@ -943,7 +943,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1378,7 +1378,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 1.0.69",
- "windows 0.58.0",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -2787,9 +2787,8 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phyz"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084bc3c9ad24e6f731e153206069424a14e27c8d7be521072ee4dfa063595aa4"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-collision",
  "phyz-contact",
@@ -2801,9 +2800,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-camera"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83bcb0fc5c77f4bb12fab1a56371f203850d47dd3f5a1d7592d3a6d562088319"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "bytemuck",
  "phyz-collision",
@@ -2817,9 +2815,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-collision"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d8ee31b663af8bc1a0713297b0ddcd8d7745e2b1aaf48a592358c3592ad8390"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-math",
  "phyz-model",
@@ -2827,9 +2824,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-contact"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5863e72c9890c72b8d455b9a407ce10aafdea1b1be3cb2ab04c013f9543ca161"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-collision",
  "phyz-math",
@@ -2839,9 +2835,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-diff"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f74332964e33a956b558ea02cb18867822afaf9e291670a39f1c9fad3b532c4"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-collision",
  "phyz-contact",
@@ -2849,15 +2844,14 @@ dependencies = [
  "phyz-model",
  "phyz-rigid",
  "tang",
- "tang-expr 0.1.1",
+ "tang-expr 0.2.1",
  "tang-la",
 ]
 
 [[package]]
 name = "phyz-math"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "036722c4578f2fcd2f93ac68140c16b074d89153def8f4fde69002903b4ccd96"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "libm",
  "tang",
@@ -2866,9 +2860,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-model"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4586b8307a1aa6015be25c66d6df39fe25a48618dafdca1b02ccf0396325e19f"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-math",
 ]
@@ -2884,9 +2877,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-rigid"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4226826e63bc20ff52e93380242d02dfa2e652e8ddc46e0e6d9f83f9a71eb0b8"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-math",
  "phyz-model",
@@ -2894,9 +2886,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-world"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0aeea0eb70df66dea5c6125ed0995db6ebda112b2ca7802cd78b06af9297b36e"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=cb52b7f#cb52b7f8964eccc3db2ab867b3739741f02d704f"
 dependencies = [
  "phyz-collision",
  "phyz-math",
@@ -3333,7 +3324,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5415,7 +5406,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

@@ -28,8 +28,8 @@ use irys_diff::vis::{self, Edges, Rig};
 use irys_prims::analytic::Analytic;
 use phyz_contact::{ContactMaterial, ContactSolverConfig};
 use phyz_diff::{
-    ConvexContactRollout, FinalStateObjective, convex_adjoint_gradient,
-    convex_rollout_objective,
+    ConvexContactRollout, FinalStateObjective, RunningCost, convex_adjoint_gradient,
+    convex_adjoint_gradient_with, convex_rollout_objective,
 };
 use phyz_math::{DVec, GRAVITY, Mat3, SpatialInertia, SpatialTransform, SpatialTransformExt, Vec3};
 use phyz_model::{Geometry, Model, ModelBuilder};
@@ -144,6 +144,40 @@ impl Plant {
         let grad = |_: &[f64], v: &[f64]| (gq.clone(), vec![0.0; v.len()]);
         let obj = FinalStateObjective { value: &val, gradient: &grad };
         let g = convex_adjoint_gradient(&self.rollout(theta, steps, &ctrl), &obj).map_err(|e| format!("{e}"))?;
+        Ok(self
+            .knobs
+            .iter()
+            .map(|k| match *k {
+                Knob::V0(j) => g.d_v0[j],
+                Knob::Friction => g.d_friction,
+            })
+            .collect())
+    }
+}
+
+impl Plant {
+    /// `Σ_k (∂ℒ/∂q at frame k) · ∂q_k/∂θ` for every frame of one trajectory,
+    /// in **one** rollout and one adjoint pass (phyz-diff's `RunningCost`).
+    /// `frames[k] = (steps, g_q)`. Equals the sum of [`Plant::vjp`] per frame.
+    pub fn vjp_frames(&self, theta: &[f64], frames: &[(usize, Vec<f64>)]) -> Result<Vec<f64>, String> {
+        let nv = self.model.nv;
+        let ctrl = move |_: usize| DVec::zeros(nv);
+        let steps = frames.iter().map(|f| f.0).max().unwrap_or(0);
+        let at = |k: usize| frames.iter().filter(move |f| f.0 == k);
+        let val = |k: usize, q: &[f64], _: &[f64]| at(k).map(|(_, g)| g.iter().zip(q).map(|(a, b)| a * b).sum::<f64>()).sum();
+        let grad = |k: usize, q: &[f64], v: &[f64]| {
+            let mut gq = vec![0.0; q.len()];
+            let mut any = false;
+            for (_, g) in at(k) {
+                any = true;
+                for (o, x) in gq.iter_mut().zip(g) {
+                    *o += x;
+                }
+            }
+            any.then(|| (gq, vec![0.0; v.len()]))
+        };
+        let running = RunningCost { value: &val, gradient: &grad };
+        let g = convex_adjoint_gradient_with(&self.rollout(theta, steps, &ctrl), None, Some(&running)).map_err(|e| format!("{e}"))?;
         Ok(self
             .knobs
             .iter()

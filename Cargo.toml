@@ -77,6 +77,20 @@ phyz-qft     = { git = "https://github.com/ecto/phyz", rev = "4c543be", default-
 # satisfies the requirement it replaces — it did not at 0.1.x; see commit
 # b8e9cb2. `cargo publish` drops it from the packaged manifest.
 [patch.crates-io]
+# phyz at cb52b7f (branch `claude/running-cost`, not yet on phyz main or
+# crates.io): phyz-diff's `RunningCost` / `convex_adjoint_gradient_with`, which
+# kosm-diff uses for one adjoint per world (formal.md §6 request 1). Every
+# phyz crate moves together so the graph keeps one `Model`. Drop once a
+# phyz 0.4.x with RunningCost publishes.
+phyz           = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-camera    = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-collision = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-contact   = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-diff      = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-math      = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-model     = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-rigid     = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
+phyz-world     = { git = "https://github.com/ecto/phyz", rev = "cb52b7f" }
 kosm-render = { path = "crates/kosm-render" }
 # tang main at the rev tang-compile is pinned to (see `tang-compile` above). Drop
 # these once tang-compile publishes and tang's crates.io versions catch up.

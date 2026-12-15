@@ -336,19 +336,30 @@ impl Fleet {
         let t0 = Instant::now();
         let kf = self.frames.len();
         let gqs: Vec<Vec<f64>> = pv.into_iter().map(|(ge, gi)| ge.iter().zip(&gi).map(|(a, b)| a + b).collect()).collect();
-        // one adjoint per item, each re-rolling from t = 0 (phyz-diff has no
-        // running-cost objective yet, §6 request 1): parallel over items.
+        // One adjoint per world: its K frames are one running cost.
+        // `KOSM_FLEET_PER_FRAME=1` keeps the old K adjoints (the check).
         use rayon::prelude::*;
-        let per: Vec<Result<Vec<f64>, String>> = gqs
-            .par_iter()
-            .enumerate()
-            .map(|(i, gq)| self.plant.vjp(&thetas[i / kf], self.frames[i % kf], gq))
+        let per_frame = std::env::var("KOSM_FLEET_PER_FRAME").is_ok_and(|v| v == "1");
+        let per: Vec<Result<Vec<f64>, String>> = (0..self.worlds)
+            .into_par_iter()
+            .map(|w| {
+                let fr: Vec<(usize, Vec<f64>)> = (0..kf).map(|k| (self.frames[k], gqs[w * kf + k].clone())).collect();
+                if per_frame {
+                    let mut acc = vec![0.0; thetas[w].len()];
+                    for (n, g) in &fr {
+                        for (a, d) in acc.iter_mut().zip(self.plant.vjp(&thetas[w], *n, g)?) {
+                            *a += d;
+                        }
+                    }
+                    Ok(acc)
+                } else {
+                    self.plant.vjp_frames(&thetas[w], &fr)
+                }
+            })
             .collect();
         let mut out = vec![vec![0.0; thetas[0].len()]; self.worlds];
-        for (i, d) in per.into_iter().enumerate() {
-            for (o, d) in out[i / kf].iter_mut().zip(d?) {
-                *o += d;
-            }
+        for (o, d) in out.iter_mut().zip(per) {
+            *o = d?;
         }
         tm.adjoint += t0.elapsed();
         Ok((out, gqs))
