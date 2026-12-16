@@ -33,11 +33,30 @@ fn case_a() -> Case {
         ground: 0.0,
         q0,
         v0,
-        material: ContactMaterial { friction: 0.3, ..Default::default() },
+        material: ContactMaterial {
+            friction: 0.3,
+            ..Default::default()
+        },
         knobs: vec![Knob::V0(POS), Knob::Friction],
     };
-    let eye = eye(half, true, (Point3::new(0.0, -1.3, 1.4), Point3::new(0.15, 0.0, 0.0)), (48, 36), 4, 2);
-    Case { name: "A", chain: Chain { plant, eye, frames: vec![100, 200, 300, 400], n_edge: 4096 }, truth: [1.5, 0.3] }
+    let eye = eye(
+        half,
+        true,
+        (Point3::new(0.0, -1.3, 1.4), Point3::new(0.15, 0.0, 0.0)),
+        (48, 36),
+        4,
+        2,
+    );
+    Case {
+        name: "A",
+        chain: Chain {
+            plant,
+            eye,
+            frames: vec![100, 200, 300, 400],
+            n_edge: 4096,
+        },
+        truth: [1.5, 0.3],
+    }
 }
 
 /// The K1 sole pad (vendor MJCF half extents), toe up, heel 1 cm above the
@@ -67,11 +86,30 @@ fn case_b() -> Case {
         ground: 0.0,
         q0,
         v0,
-        material: ContactMaterial { friction: 0.5, ..Default::default() },
+        material: ContactMaterial {
+            friction: 0.5,
+            ..Default::default()
+        },
         knobs: vec![Knob::V0(POS), Knob::Friction],
     };
-    let eye = eye(half, true, (Point3::new(0.0, -0.9, 0.9), Point3::new(0.1, 0.0, 0.0)), (48, 36), 4, 2);
-    Case { name: "B", chain: Chain { plant, eye, frames: vec![100, 200, 300, 400], n_edge: 4096 }, truth: [1.2, 0.5] }
+    let eye = eye(
+        half,
+        true,
+        (Point3::new(0.0, -0.9, 0.9), Point3::new(0.1, 0.0, 0.0)),
+        (48, 36),
+        4,
+        2,
+    );
+    Case {
+        name: "B",
+        chain: Chain {
+            plant,
+            eye,
+            frames: vec![100, 200, 300, 400],
+            n_edge: 4096,
+        },
+        truth: [1.2, 0.5],
+    }
 }
 
 struct Xs(u64);
@@ -112,7 +150,10 @@ fn start(seed: u64, truth: [f64; 2]) -> [f64; 2] {
 }
 
 fn l2(img: &[Vec<f64>], target: &[Vec<f64>]) -> f64 {
-    img.iter().zip(target).flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2))).sum()
+    img.iter()
+        .zip(target)
+        .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)))
+        .sum()
 }
 
 struct Log<'a> {
@@ -127,7 +168,10 @@ impl Log<'_> {
     fn at(&mut self, th: [f64; 2]) {
         let t = self.t0.elapsed().as_secs_f64();
         let e = err(th, self.truth);
-        println!("T {} {} {} {:.3} {:.5} {:.5} {:.5}", self.case, self.arm, self.seed, t, e, th[0], th[1]);
+        println!(
+            "T {} {} {} {:.3} {:.5} {:.5} {:.5}",
+            self.case, self.arm, self.seed, t, e, th[0], th[1]
+        );
         self.pts.push((t, e));
     }
     fn left(&self, budget: f64) -> bool {
@@ -142,7 +186,11 @@ struct Adam {
 }
 impl Adam {
     fn new() -> Self {
-        Adam { m: [0.0; 2], v: [0.0; 2], it: 0 }
+        Adam {
+            m: [0.0; 2],
+            v: [0.0; 2],
+            it: 0,
+        }
     }
     /// One step on θ from `g = dℒ/dθ`, in normalised units.
     fn step(&mut self, th: [f64; 2], g: [f64; 2]) -> [f64; 2] {
@@ -161,19 +209,34 @@ impl Adam {
     }
 }
 
-fn gradient(c: &mut Case, target: &[Vec<f64>], sec: &irys_diff::secondary::Secondary, mut th: [f64; 2], log: &mut Log, budget: f64, seed0: u64) {
+fn gradient(
+    c: &mut Case,
+    target: &[Vec<f64>],
+    sec: &irys_diff::secondary::Secondary,
+    mut th: [f64; 2],
+    log: &mut Log,
+    budget: f64,
+    seed0: u64,
+) {
     let mut adam = Adam::new();
     let mut it = 0u64;
     while log.left(budget) {
         let sd = seed0 + it;
         let img = c.chain.render(&th, sd);
-        let g: Vec<Vec<f64>> = img.iter().zip(target).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect();
+        let g: Vec<Vec<f64>> = img
+            .iter()
+            .zip(target)
+            .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+            .collect();
         match c.chain.grad_linear_sec(&th, &g, sd + 50_000, Some(sec)) {
             Ok((gr, _)) => th = adam.step(th, [gr[0], gr[1]]),
             Err(e) => {
                 // Pre-registered (§10 amendment): a refused adjoint is a zero
                 // gradient; Adam's momentum carries the step.
-                eprintln!("{} {} {}: adjoint refused at it {it}: {e}", log.case, log.arm, log.seed);
+                eprintln!(
+                    "{} {} {}: adjoint refused at it {it}: {e}",
+                    log.case, log.arm, log.seed
+                );
                 th = adam.step(th, [0.0, 0.0]);
             }
         }
@@ -182,7 +245,14 @@ fn gradient(c: &mut Case, target: &[Vec<f64>], sec: &irys_diff::secondary::Secon
     }
 }
 
-fn cem(c: &mut Case, target: &[Vec<f64>], th: [f64; 2], log: &mut Log, budget: f64, seed0: u64) -> [f64; 2] {
+fn cem(
+    c: &mut Case,
+    target: &[Vec<f64>],
+    th: [f64; 2],
+    log: &mut Log,
+    budget: f64,
+    seed0: u64,
+) -> [f64; 2] {
     let mut r = Xs(seed0.wrapping_mul(0x9E37_79B9) | 1);
     let mut mean = [th[0] / SCALE[0], th[1] / SCALE[1]];
     let mut sig = [0.5, 0.5];
@@ -201,7 +271,9 @@ fn cem(c: &mut Case, target: &[Vec<f64>], th: [f64; 2], log: &mut Log, budget: f
         let el = &pop[..3];
         for j in 0..2 {
             mean[j] = el.iter().map(|p| p.0[j]).sum::<f64>() / 3.0;
-            sig[j] = (el.iter().map(|p| (p.0[j] - mean[j]).powi(2)).sum::<f64>() / 3.0).sqrt().max(0.02);
+            sig[j] = (el.iter().map(|p| (p.0[j] - mean[j]).powi(2)).sum::<f64>() / 3.0)
+                .sqrt()
+                .max(0.02);
         }
         log.at([mean[0] * SCALE[0], mean[1] * SCALE[1]]);
         gn += 1;
@@ -237,7 +309,11 @@ fn time_to(pts: &[(f64, f64)], e: f64) -> f64 {
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
     let n = v.len();
-    if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
 }
 
 fn main() {
@@ -246,7 +322,10 @@ fn main() {
     let seeds: u64 = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(5);
     let budget: f64 = args.get(3).and_then(|a| a.parse().ok()).unwrap_or(120.0);
     let arms = ["G", "C", "F", "H"];
-    for mut c in [case_a(), case_b()].into_iter().filter(|c| which.contains(c.name)) {
+    for mut c in [case_a(), case_b()]
+        .into_iter()
+        .filter(|c| which.contains(c.name))
+    {
         let sec = irys_diff::secondary::Secondary::new(&c.chain.eye.scene);
         // Warm the kernel caches so no arm pays the compiler.
         c.chain.render(&c.truth, 1);
@@ -260,9 +339,22 @@ fn main() {
             let target = c.chain.render(&c.truth, 1_000_000 + s);
             c.chain.eye.scene.spp = spp;
             let th0 = start(s, c.truth);
-            println!("S {} seed {s} start ({:.4}, {:.4}) e0 {:.4}", c.name, th0[0], th0[1], err(th0, c.truth));
+            println!(
+                "S {} seed {s} start ({:.4}, {:.4}) e0 {:.4}",
+                c.name,
+                th0[0],
+                th0[1],
+                err(th0, c.truth)
+            );
             for (ai, arm) in arms.iter().enumerate() {
-                let mut log = Log { case: c.name, arm, seed: s, truth: c.truth, t0: Instant::now(), pts: Vec::new() };
+                let mut log = Log {
+                    case: c.name,
+                    arm,
+                    seed: s,
+                    truth: c.truth,
+                    t0: Instant::now(),
+                    pts: Vec::new(),
+                };
                 log.at(th0);
                 let seed0 = 10_000 * (s + 1) + 1000 * ai as u64;
                 match *arm {
@@ -277,21 +369,40 @@ fn main() {
                     }
                 }
                 let last = log.pts.last().unwrap().1;
-                eprintln!("{} {arm} seed {s}: e {:.4} after {:.0} s, {} evaluations logged", c.name, last, budget, log.pts.len());
+                eprintln!(
+                    "{} {arm} seed {s}: e {:.4} after {:.0} s, {} evaluations logged",
+                    c.name,
+                    last,
+                    budget,
+                    log.pts.len()
+                );
                 finals[ai].push((s as f64, last));
                 traces[ai].push(log.pts);
             }
         }
         // The pre-registered bar.
-        let best_free: Vec<f64> = (0..seeds as usize).map(|s| finals[1][s].1.min(finals[2][s].1)).collect();
+        let best_free: Vec<f64> = (0..seeds as usize)
+            .map(|s| finals[1][s].1.min(finals[2][s].1))
+            .collect();
         let e_star = median(best_free);
-        println!("\n== case {} ({}): E* = {e_star:.4} (median over seeds of min(C, F) at {budget} s)", c.name, c.name);
-        println!("arm  median e@{budget}s  median e@{:.0}s  median t(e≤E*)  per-seed t", budget / 2.0);
+        println!(
+            "\n== case {} ({}): E* = {e_star:.4} (median over seeds of min(C, F) at {budget} s)",
+            c.name, c.name
+        );
+        println!(
+            "arm  median e@{budget}s  median e@{:.0}s  median t(e≤E*)  per-seed t",
+            budget / 2.0
+        );
         for (ai, arm) in arms.iter().enumerate() {
             let fin = median(finals[ai].iter().map(|x| x.1).collect());
             let half: Vec<f64> = traces[ai]
                 .iter()
-                .map(|tr| tr.iter().filter(|p| p.0 <= budget / 2.0).last().map_or(f64::NAN, |p| p.1))
+                .map(|tr| {
+                    tr.iter()
+                        .filter(|p| p.0 <= budget / 2.0)
+                        .last()
+                        .map_or(f64::NAN, |p| p.1)
+                })
                 .collect();
             let ts: Vec<f64> = traces[ai].iter().map(|tr| time_to(tr, e_star)).collect();
             println!(

@@ -38,10 +38,22 @@ fn ballistic(size: (usize, usize), spp: usize) -> Case {
         material: ContactMaterial::default(),
         knobs: vec![Knob::V0(POS), Knob::V0(POS + 2)],
     };
-    let eye = eye(half, false, (Point3::new(0.2, -2.5, 0.7), Point3::new(0.2, 0.0, 0.6)), size, spp, 2);
+    let eye = eye(
+        half,
+        false,
+        (Point3::new(0.2, -2.5, 0.7), Point3::new(0.2, 0.0, 0.6)),
+        size,
+        spp,
+        2,
+    );
     Case {
         name: "ballistic: θ = (vx0, vz0), sky only",
-        chain: Chain { plant, eye, frames: vec![100, 200, 300, 400], n_edge: 4096 },
+        chain: Chain {
+            plant,
+            eye,
+            frames: vec![100, 200, 300, 400],
+            n_edge: 4096,
+        },
         truth: vec![1.0, 2.0],
         start: vec![0.7, 2.3],
         h: vec![0.01, 0.01],
@@ -61,13 +73,28 @@ fn slide(size: (usize, usize), spp: usize) -> Case {
         ground: 0.0,
         q0,
         v0,
-        material: ContactMaterial { friction: 0.3, ..Default::default() },
+        material: ContactMaterial {
+            friction: 0.3,
+            ..Default::default()
+        },
         knobs: vec![Knob::V0(POS), Knob::Friction],
     };
-    let eye = eye(half, true, (Point3::new(0.0, -1.3, 1.4), Point3::new(0.15, 0.0, 0.0)), size, spp, 2);
+    let eye = eye(
+        half,
+        true,
+        (Point3::new(0.0, -1.3, 1.4), Point3::new(0.15, 0.0, 0.0)),
+        size,
+        spp,
+        2,
+    );
     Case {
         name: "slide: θ = (vx0, μ), box on a floor (shadow is not differentiated)",
-        chain: Chain { plant, eye, frames: vec![100, 200, 300, 400], n_edge: 4096 },
+        chain: Chain {
+            plant,
+            eye,
+            frames: vec![100, 200, 300, 400],
+            n_edge: 4096,
+        },
         truth: vec![1.5, 0.3],
         start: vec![1.2, 0.4],
         h: vec![0.02, 0.02],
@@ -111,14 +138,27 @@ fn run(mut c: Case, quick: bool) {
     let (s, _) = ch.eye.scene.project(p).expect("box in front of the camera");
     let (px, py) = (s[0] as usize, s[1] as usize);
     let img = &ch.render(&c.truth, 1)[0];
-    let lum = |x: usize, y: usize| img[(y * w + x) * 3..(y * w + x) * 3 + 3].iter().sum::<f64>();
+    let lum = |x: usize, y: usize| {
+        img[(y * w + x) * 3..(y * w + x) * 3 + 3]
+            .iter()
+            .sum::<f64>()
+    };
     let corner = lum(0, 0);
-    println!("frame  q(t1) = ({:.3}, {:.3}, {:.3}) m → pixel ({px}, {py}); lum there {:.3}, corner {:.3}", p.x, p.y, p.z, lum(px, py), corner);
+    println!(
+        "frame  q(t1) = ({:.3}, {:.3}, {:.3}) m → pixel ({px}, {py}); lum there {:.3}, corner {:.3}",
+        p.x,
+        p.y,
+        p.z,
+        lum(px, py),
+        corner
+    );
 
     // 1. phyz alone: dq_T/dθ by the adjoint against central differences.
     let n = *ch.frames.last().unwrap();
     for j in 0..c.truth.len() {
-        let e: Vec<f64> = (0..ch.plant.model.nq).map(|i| if i == POS || i == POS + 2 { 1.0 } else { 0.0 }).collect();
+        let e: Vec<f64> = (0..ch.plant.model.nq)
+            .map(|i| if i == POS || i == POS + 2 { 1.0 } else { 0.0 })
+            .collect();
         let adj = ch.plant.vjp(&c.truth, n, &e).map(|g| g[j]);
         let hh = 1e-5;
         let side = |d: f64| {
@@ -128,7 +168,11 @@ fn run(mut c: Case, quick: bool) {
             q[POS] + q[POS + 2]
         };
         let fd = (side(hh) - side(-hh)) / (2.0 * hh);
-        println!("phyz   d(x+z)_T/dθ{j}: adjoint {:+.6e}  fd {:+.6e}", adj.clone().unwrap_or(f64::NAN), fd);
+        println!(
+            "phyz   d(x+z)_T/dθ{j}: adjoint {:+.6e}  fd {:+.6e}",
+            adj.clone().unwrap_or(f64::NAN),
+            fd
+        );
     }
 
     // a fixed, smooth linear loss: g = 2(I(start) − I(truth)) from
@@ -173,19 +217,32 @@ fn run(mut c: Case, quick: bool) {
             let (t, ts) = (em[n] + im[n], (es[n].powi(2) + is[n].powi(2)).sqrt());
             println!(
                 "irys   ∂ℒ/∂{j}: edge {:+.3e} ± {:.1e} + interior {:+.3e} ± {:.1e} = {:+.3e}   CD(h={hq}) {:+.3e} ± {:.1e}   z {:+.2}",
-                em[n], es[n], im[n], is[n], t, cm[n], cs[n], (t - cm[n]) / (ts.powi(2) + cs[n].powi(2)).sqrt()
+                em[n],
+                es[n],
+                im[n],
+                is[n],
+                t,
+                cm[n],
+                cs[n],
+                (t - cm[n]) / (ts.powi(2) + cs[n].powi(2)).sqrt()
             );
         }
     }
 
     // 2. the chain against central differences of the whole pipeline.
-    let sec = (ch.eye.scene.blas().len() > 0 && c.name.starts_with("slide") && std::env::var("KOSM_NO_SEC").is_err())
-        .then(|| irys_diff::secondary::Secondary::new(&ch.eye.scene));
+    let sec = (ch.eye.scene.blas().len() > 0
+        && c.name.starts_with("slide")
+        && std::env::var("KOSM_NO_SEC").is_err())
+    .then(|| irys_diff::secondary::Secondary::new(&ch.eye.scene));
     let seeds = if quick { 4 } else { 12 };
     let t0 = Instant::now();
     let mut runs = Vec::new();
     for sd in 0..seeds {
-        runs.push(ch.grad_linear_sec(&c.start, &g, 10 + sd, sec.as_ref()).expect("adjoint").0);
+        runs.push(
+            ch.grad_linear_sec(&c.start, &g, 10 + sd, sec.as_ref())
+                .expect("adjoint")
+                .0,
+        );
     }
     let te = t0.elapsed();
     let (gm, gs) = stats(&runs);
@@ -240,8 +297,16 @@ fn run(mut c: Case, quick: bool) {
     let t0 = Instant::now();
     for it in 0..iters {
         let img = ch.render(&th, 2000 + it as u64);
-        let g: Vec<Vec<f64>> = img.iter().zip(&target).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect();
-        let l2: f64 = img.iter().zip(&target).flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2))).sum();
+        let g: Vec<Vec<f64>> = img
+            .iter()
+            .zip(&target)
+            .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+            .collect();
+        let l2: f64 = img
+            .iter()
+            .zip(&target)
+            .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)))
+            .sum();
         let (gr, _) = match ch.grad_linear_sec(&th, &g, 3000 + it as u64, sec.as_ref()) {
             Ok(x) => x,
             Err(e) => {
@@ -258,7 +323,10 @@ fn run(mut c: Case, quick: bool) {
             th[j] -= lr * mh / (vh.sqrt() + 1e-12);
         }
         if it % 5 == 0 || it == iters - 1 {
-            println!("fit    it {it:3}  L2 {l2:9.4}  θ = {:?}", th.iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>());
+            println!(
+                "fit    it {it:3}  L2 {l2:9.4}  θ = {:?}",
+                th.iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>()
+            );
         }
     }
     println!(
@@ -281,7 +349,10 @@ fn probe(mut c: Case) {
         er.push(vec![e[POS] + i[POS], e[POS + 2] + i[POS + 2]]);
     }
     let (em, es) = stats(&er);
-    println!("estimator ∂/∂x {:+.3e} ± {:.1e}  ∂/∂z {:+.3e} ± {:.1e}", em[0], es[0], em[1], es[1]);
+    println!(
+        "estimator ∂/∂x {:+.3e} ± {:.1e}  ∂/∂z {:+.3e} ± {:.1e}",
+        em[0], es[0], em[1], es[1]
+    );
     for &k in &[8usize, 16, 32] {
         for &hq in &[1e-3, 4e-3, 1.6e-2] {
             let mut r = Vec::new();
@@ -298,7 +369,10 @@ fn probe(mut c: Case) {
                 r.push(row);
             }
             let (m, s) = stats(&r);
-            println!("CD k={k:2} h={hq:.0e}: ∂/∂x {:+.3e} ± {:.1e}  ∂/∂z {:+.3e} ± {:.1e}", m[0], s[0], m[1], s[1]);
+            println!(
+                "CD k={k:2} h={hq:.0e}: ∂/∂x {:+.3e} ± {:.1e}  ∂/∂z {:+.3e} ± {:.1e}",
+                m[0], s[0], m[1], s[1]
+            );
         }
     }
 }
@@ -311,7 +385,10 @@ fn residual(ch: &mut Chain, start: &[f64], truth: &[f64]) -> Vec<Vec<f64>> {
     let a = ch.render(start, 91);
     let b = ch.render(truth, 92);
     ch.eye.scene.spp = spp;
-    a.iter().zip(&b).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect()
+    a.iter()
+        .zip(&b)
+        .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+        .collect()
 }
 
 /// The slide's pixel gradient at the last frame, split into primary edge,
@@ -352,7 +429,10 @@ fn slide_probe(mut c: Case, lift: f64, quick: bool) {
         cdr.push(r);
     }
     let (cm, cs) = stats(&cdr);
-    println!("slide probe, lift {:.1} mm, {ns} seeds, {te:.1?}/estimate", lift * 1e3);
+    println!(
+        "slide probe, lift {:.1} mm, {ns} seeds, {te:.1?}/estimate",
+        lift * 1e3
+    );
     for (n, j) in ["x", "z"].iter().enumerate() {
         let tot = st[0].0[n] + st[1].0[n] + st[2].0[n];
         let se = (st[0].1[n].powi(2) + st[1].1[n].powi(2) + st[2].1[n].powi(2)).sqrt();
@@ -360,9 +440,19 @@ fn slide_probe(mut c: Case, lift: f64, quick: bool) {
         let se1 = (st[0].1[n].powi(2) + st[1].1[n].powi(2)).sqrt();
         println!(
             "∂ℒ/∂{j}: edge {:+.3e}±{:.1e} int {:+.3e}±{:.1e} sec {:+.3e}±{:.1e} | e+i {:+.3e} (z {:+.1}) | all {:+.3e}±{:.1e} (z {:+.1}) | CD {:+.3e}±{:.1e}",
-            st[0].0[n], st[0].1[n], st[1].0[n], st[1].1[n], st[2].0[n], st[2].1[n],
-            p1, (p1 - cm[n]) / (se1.powi(2) + cs[n].powi(2)).sqrt(),
-            tot, se, (tot - cm[n]) / (se.powi(2) + cs[n].powi(2)).sqrt(), cm[n], cs[n]
+            st[0].0[n],
+            st[0].1[n],
+            st[1].0[n],
+            st[1].1[n],
+            st[2].0[n],
+            st[2].1[n],
+            p1,
+            (p1 - cm[n]) / (se1.powi(2) + cs[n].powi(2)).sqrt(),
+            tot,
+            se,
+            (tot - cm[n]) / (se.powi(2) + cs[n].powi(2)).sqrt(),
+            cm[n],
+            cs[n]
         );
     }
 }

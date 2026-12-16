@@ -54,7 +54,9 @@ pub fn box_model(half: [f64; 3], mass: f64, dt: f64) -> Model {
         .dt(dt)
         .add_free_body("box", -1, SpatialTransform::identity(), inertia)
         .build();
-    model.bodies[0].geometry = Some(Geometry::Box { half_extents: Vec3::new(a, b, c) });
+    model.bodies[0].geometry = Some(Geometry::Box {
+        half_extents: Vec3::new(a, b, c),
+    });
     model
 }
 
@@ -103,7 +105,12 @@ impl Plant {
         (v0, m)
     }
 
-    fn rollout<'a>(&'a self, theta: &[f64], steps: usize, ctrl: &'a dyn Fn(usize) -> DVec) -> ConvexContactRollout<'a> {
+    fn rollout<'a>(
+        &'a self,
+        theta: &[f64],
+        steps: usize,
+        ctrl: &'a dyn Fn(usize) -> DVec,
+    ) -> ConvexContactRollout<'a> {
         let (v0, material) = self.at(theta);
         ConvexContactRollout {
             model: &self.model,
@@ -120,7 +127,13 @@ impl Plant {
     /// `q` after `steps` steps.
     /// [`Plant::rollout`] whose contact solve does not stop when the
     /// residual stalls: the retry when the adjoint refuses a non-KKT point.
-    fn patient<'a>(&'a self, theta: &[f64], steps: usize, ctrl: &'a dyn Fn(usize) -> DVec, tol: f64) -> ConvexContactRollout<'a> {
+    fn patient<'a>(
+        &'a self,
+        theta: &[f64],
+        steps: usize,
+        ctrl: &'a dyn Fn(usize) -> DVec,
+        tol: f64,
+    ) -> ConvexContactRollout<'a> {
         let mut r = self.rollout(theta, steps, ctrl);
         r.config.no_stall_exit = true;
         r.config.tolerance = tol;
@@ -138,7 +151,10 @@ impl Plant {
             0.0
         };
         let zg = |q: &[f64], v: &[f64]| (vec![0.0; q.len()], vec![0.0; v.len()]);
-        let obj = FinalStateObjective { value: &keep, gradient: &zg };
+        let obj = FinalStateObjective {
+            value: &keep,
+            gradient: &zg,
+        };
         convex_rollout_objective(&self.rollout(theta, steps, &ctrl), &obj);
         seen.into_inner()
     }
@@ -151,16 +167,24 @@ impl Plant {
         let gq = g_q.to_vec();
         let val = |q: &[f64], _: &[f64]| q.iter().zip(&gq).map(|(a, b)| a * b).sum();
         let grad = |_: &[f64], v: &[f64]| (gq.clone(), vec![0.0; v.len()]);
-        let obj = FinalStateObjective { value: &val, gradient: &grad };
+        let obj = FinalStateObjective {
+            value: &val,
+            gradient: &grad,
+        };
         let g = match convex_adjoint_gradient(&self.rollout(theta, steps, &ctrl), &obj) {
             Ok(g) => g,
             // A stalled solve (§7: "phyz refused a non-KKT contact solve")
             // gets one retry that runs to the iteration cap instead.
-            Err(_) => match convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-12), &obj) {
-                Ok(g) => g,
-                // Then a tolerance the solve can reach (it stalls between 1e-8 and 1e-7).
-                Err(_) => convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-6), &obj).map_err(|e| format!("{e}"))?,
-            },
+            Err(_) => {
+                match convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-12), &obj) {
+                    Ok(g) => g,
+                    // Then a tolerance the solve can reach (it stalls between 1e-8 and 1e-7).
+                    Err(_) => {
+                        convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-6), &obj)
+                            .map_err(|e| format!("{e}"))?
+                    }
+                }
+            }
         };
         Ok(self
             .knobs
@@ -177,12 +201,20 @@ impl Plant {
     /// `Σ_k (∂ℒ/∂q at frame k) · ∂q_k/∂θ` for every frame of one trajectory,
     /// in **one** rollout and one adjoint pass (phyz-diff's `RunningCost`).
     /// `frames[k] = (steps, g_q)`. Equals the sum of [`Plant::vjp`] per frame.
-    pub fn vjp_frames(&self, theta: &[f64], frames: &[(usize, Vec<f64>)]) -> Result<Vec<f64>, String> {
+    pub fn vjp_frames(
+        &self,
+        theta: &[f64],
+        frames: &[(usize, Vec<f64>)],
+    ) -> Result<Vec<f64>, String> {
         let nv = self.model.nv;
         let ctrl = move |_: usize| DVec::zeros(nv);
         let steps = frames.iter().map(|f| f.0).max().unwrap_or(0);
         let at = |k: usize| frames.iter().filter(move |f| f.0 == k);
-        let val = |k: usize, q: &[f64], _: &[f64]| at(k).map(|(_, g)| g.iter().zip(q).map(|(a, b)| a * b).sum::<f64>()).sum();
+        let val = |k: usize, q: &[f64], _: &[f64]| {
+            at(k)
+                .map(|(_, g)| g.iter().zip(q).map(|(a, b)| a * b).sum::<f64>())
+                .sum()
+        };
         let grad = |k: usize, q: &[f64], v: &[f64]| {
             let mut gq = vec![0.0; q.len()];
             let mut any = false;
@@ -194,8 +226,13 @@ impl Plant {
             }
             any.then(|| (gq, vec![0.0; v.len()]))
         };
-        let running = RunningCost { value: &val, gradient: &grad };
-        let g = convex_adjoint_gradient_with(&self.rollout(theta, steps, &ctrl), None, Some(&running)).map_err(|e| format!("{e}"))?;
+        let running = RunningCost {
+            value: &val,
+            gradient: &grad,
+        };
+        let g =
+            convex_adjoint_gradient_with(&self.rollout(theta, steps, &ctrl), None, Some(&running))
+                .map_err(|e| format!("{e}"))?;
         Ok(self
             .knobs
             .iter()
@@ -236,14 +273,32 @@ pub struct Eye {
 
 /// A scene: a floor (or, `floor = false`, a speck far below: sky only), the
 /// box, a camera at `eye` looking at `at`. `w × h`, `spp`, path `depth`.
-pub fn eye(half: [f64; 3], floor: bool, view: (Point3, Point3), size: (usize, usize), spp: usize, depth: usize) -> Eye {
+pub fn eye(
+    half: [f64; 3],
+    floor: bool,
+    view: (Point3, Point3),
+    size: (usize, usize),
+    spp: usize,
+    depth: usize,
+) -> Eye {
     let op = |m, s| Opaque::new(m, s, Analytic::from_prims(Vec::new()), &[]);
     let blas = vec![
-        op(if floor { prb::grid_floor(8, 4.0) } else { prb::cuboid(0.01, 0.01, 0.01) }, Surface::Diffuse),
+        op(
+            if floor {
+                prb::grid_floor(8, 4.0)
+            } else {
+                prb::cuboid(0.01, 0.01, 0.01)
+            },
+            Surface::Diffuse,
+        ),
         op(prb::cuboid(half[0], half[1], half[2]), Surface::Diffuse),
     ];
     let placements = vec![
-        Placement::new(0, Transform::translation(0.0, 0.0, if floor { 0.0 } else { -50.0 })).tinted(1.0),
+        Placement::new(
+            0,
+            Transform::translation(0.0, 0.0, if floor { 0.0 } else { -50.0 }),
+        )
+        .tinted(1.0),
         Placement::new(1, Transform::identity()).tinted(0.7),
     ];
     let mut scene = Scene::instanced(blas, placements, None, size, spp, view, 20.0);
@@ -263,7 +318,10 @@ pub struct Chain {
 impl Chain {
     fn rig(&self) -> Rig<'_> {
         let m = &self.plant.model;
-        Rig { moving: vec![self.eye.body], place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]) }
+        Rig {
+            moving: vec![self.eye.body],
+            place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]),
+        }
     }
 
     fn pose(&mut self, q: &[f64]) {
@@ -297,7 +355,10 @@ impl Chain {
         let mut ke = Kernels::new(2 * 2 * n_edge * self.eye.scene.wavelengths, true);
         // `rig` borrows self.plant; the scene is borrowed apart.
         let m = &self.plant.model;
-        let rig = Rig { moving: vec![self.eye.body], place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]) };
+        let rig = Rig {
+            moving: vec![self.eye.body],
+            place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]),
+        };
         let scene = &mut self.eye.scene;
         let edges = Edges::new(scene);
         let tan = Tangents::rig(scene, &rig, q);
@@ -324,7 +385,10 @@ impl Chain {
         let n_edge = self.n_edge;
         let kw = 2 * 2 * n_edge * self.eye.scene.wavelengths;
         let m = &self.plant.model;
-        let rig = Rig { moving: vec![self.eye.body], place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]) };
+        let rig = Rig {
+            moving: vec![self.eye.body],
+            place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]),
+        };
         let scene = &mut self.eye.scene;
         let edges = Edges::new(scene);
         let tan = Tangents::rig(scene, &rig, q);
@@ -335,7 +399,12 @@ impl Chain {
         [ge, gi, gs]
     }
 
-    pub fn grad_linear(&mut self, theta: &[f64], g: &[Vec<f64>], seed: u64) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
+    pub fn grad_linear(
+        &mut self,
+        theta: &[f64],
+        g: &[Vec<f64>],
+        seed: u64,
+    ) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
         self.grad_linear_sec(theta, g, seed, None)
     }
 
@@ -352,8 +421,14 @@ impl Chain {
         let mut gqs = Vec::new();
         for (f, &n) in self.frames.clone().iter().enumerate() {
             let q = self.plant.q_at(theta, n);
-            let [ge, gi, gs] = self.pixel_grad_parts(&q, &g[f], seed.wrapping_mul(1000) + f as u64, sec);
-            let gq: Vec<f64> = ge.iter().zip(&gi).zip(&gs).map(|((a, b), c)| a + b + c).collect();
+            let [ge, gi, gs] =
+                self.pixel_grad_parts(&q, &g[f], seed.wrapping_mul(1000) + f as u64, sec);
+            let gq: Vec<f64> = ge
+                .iter()
+                .zip(&gi)
+                .zip(&gs)
+                .map(|((a, b), c)| a + b + c)
+                .collect();
             for (o, d) in out.iter_mut().zip(self.plant.vjp(theta, n, &gq)?) {
                 *o += d;
             }
@@ -373,7 +448,13 @@ impl Chain {
         for (f, &n) in frames.iter().enumerate() {
             let q = self.plant.q_at(theta, n);
             self.pose(&q);
-            total += grid_loss(&mut self.eye.scene, k, &g[f], seed * 1000 + f as u64, &mut kern);
+            total += grid_loss(
+                &mut self.eye.scene,
+                k,
+                &g[f],
+                seed * 1000 + f as u64,
+                &mut kern,
+            );
         }
         total
     }
@@ -427,9 +508,14 @@ pub fn grid_loss(scene: &mut Scene, k: usize, g: &[f64], seed: u64, kern: &mut K
 pub fn stats(runs: &[Vec<f64>]) -> (Vec<f64>, Vec<f64>) {
     let n = runs.len() as f64;
     let np = runs[0].len();
-    let mean: Vec<f64> = (0..np).map(|j| runs.iter().map(|r| r[j]).sum::<f64>() / n).collect();
+    let mean: Vec<f64> = (0..np)
+        .map(|j| runs.iter().map(|r| r[j]).sum::<f64>() / n)
+        .collect();
     let se = (0..np)
-        .map(|j| (runs.iter().map(|r| (r[j] - mean[j]).powi(2)).sum::<f64>() / (n - 1.0).max(1.0) / n).sqrt())
+        .map(|j| {
+            (runs.iter().map(|r| (r[j] - mean[j]).powi(2)).sum::<f64>() / (n - 1.0).max(1.0) / n)
+                .sqrt()
+        })
         .collect();
     (mean, se)
 }
