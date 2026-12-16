@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Headless: no GPU on the runners. GPU tests are behind `gpu-tests` (kosm)
+  # or skip themselves when no adapter is found (kosm-render's `ctx_or_skip`).
+  # kosm-view (eframe/egui/wgpu window) and kosm-mpm (needs a device) are
+  # left out of the test job.
+  TEST_EXCLUDES: --exclude kosm-view --exclude kosm-mpm
+
+jobs:
+  rustfmt:
+    # Advisory until the tree gets one formatting pass: main has never been
+    # rustfmt'd (≈1200 hunks), and doing it here would conflict with every
+    # open branch. Flip `continue-on-error` off after that pass lands.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    # Errors fail the job; warnings (~300 today) are reported, not denied.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libwayland-dev libasound2-dev
+      - run: cargo clippy --workspace --all-targets --locked
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libwayland-dev libasound2-dev
+      - name: CPU tests (lib, integration, doc)
+        run: cargo test --workspace $TEST_EXCLUDES --locked --no-fail-fast
+
+  gradients:
+    # The finite-difference gates: each gradient kosm hands back against
+    # central differences of the same pipeline.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libwayland-dev libasound2-dev
+      - name: kosm-diff chain (phyz adjoint ∘ irys pixel gradient) vs central differences
+        run: cargo test -p kosm-diff --test fd --locked -- --nocapture
+      - name: material fit by central differences (N-BK7 from its caustic)
+        run: cargo test -p kosm --test material --locked -- --nocapture
