@@ -714,3 +714,62 @@ placement. That is harmless at 256 and would matter at thousands.
 - *Robust finding:* the images see 2.7 % more yaw than FK (s_y 0.022–0.032 in every fold).
 - *What is left:* the in-sample median stays at 0.50°. That residual is per-stare (backlash or settling), not a smooth head calibration.
 - *Progress:* the median went 0.76° (FK) → 0.69° (mount) → 0.57° (head model).
+
+## 10. The bet: pixel gradient against gradient-free search on contact
+
+`crates/kosm-diff/examples/bet.rs`. The question is whether kosm's
+physics-to-pixel gradient is worth having on a body touching the floor, or
+whether search does the work (as CEM did in ipse's rung12 real-robot fit,
+where the contact adjoint added 0–0.4 %).
+
+**Pre-registered** (written 2026-12-15, before any scored run; the only runs
+before it were §7's slide estimator checks below).
+
+*Cases.* Both recover θ = (vx₀, μ) from 4 frames (t = 0.1…0.4 s, 48 × 36,
+4 spp, sky + floor, §7's camera and look). The target frames are rendered
+once at 16 spp from the truth (seed fixed per run), outside the budget.
+- **A. Sliding box.** §7's slide: half (0.1, 0.1, 0.05) m, 0.5 kg, yawed
+  0.6 rad, resting on the floor. Truth (1.5 m/s, 0.3).
+- **B. K1 foot.** The K1 sole pad as a free box: vendor MJCF half extents
+  (0.09, 0.035, 0.018) m, 0.6 kg. It starts pitched 0.25 rad toe-up with the
+  heel 1 cm above the floor, falls, lands heel-first, slaps flat and slides.
+  Truth (1.2 m/s, 0.5). This is a proxy: the pad's box, not the K1 link mesh
+  (§8 is still the blocker for the mesh), and no leg above it.
+
+*Starts and seeds.* 5 seeds per case. Seed s draws the start as truth +
+(U[±0.3] m/s, U[±0.15]) from xorshift(s), with |offset| ≥ (0.1, 0.05) per
+coordinate, and seeds every render the arm makes. μ is clamped to
+[0.05, 1.2], vx₀ to [0.2, 3]. The error is the normalised distance
+e = √(((vx₀ − vx₀*)/0.3)² + ((μ − μ*)/0.15)²).
+
+*Arms.* Each arm gets the same live loss: L2 between its 4-spp render at θ
+and the target, summed over the 4 frames.
+- **G (pixel gradient).** `Chain::grad_linear_sec` (primary edge + interior
+  + secondary edge, phyz adjoint) on the live L2's adjoint, Adam with
+  per-coordinate steps lr = 0.04 × (0.3, 0.15) in normalised units,
+  β = (0.9, 0.999), lr halved every 15 iterations.
+- **C (CEM).** Population 12, 3 elites, Gaussian in normalised units
+  starting at σ = 0.5 around the start, mean and σ refitted to the elites
+  each generation with σ floored at 0.02. All 12 candidates of a generation
+  share one render seed (common random numbers).
+- **F (finite differences).** Central differences of the live L2,
+  h = (0.02 m/s, 0.01), both sides with one render seed, the same Adam as G.
+- **H (hybrid).** C for the first half of the budget, then G from C's mean,
+  with G's Adam started fresh.
+
+*Budget.* 120 wall seconds per run, this Mac (M-series, the only heavy job
+of this session while it runs; other sessions share the machine, so arms are
+interleaved per seed to share whatever load there is). Every loss or
+gradient evaluation is logged with its wall time and the arm's current
+estimate (G, F: the iterate; C: the mean; H: whichever is live). Target
+rendering and setup are not counted.
+
+*The bar.* For each case, E* = the median over seeds of the better of C's
+and F's error at 120 s. **The gradient wins a case** if G's median time to
+reach e ≤ E* is ≤ 60 s (half the compute). **It wins the bet** if it wins
+both cases. H is reported against the same E* but does not decide the bet.
+If G never reaches E* on a seed, that seed's time is ∞.
+
+*What a loss means.* If G does not win both cases, kosm's edge on contact is
+the sensor (a correct, portable, batched path-traced camera), not
+differentiability, and the docs say so.
