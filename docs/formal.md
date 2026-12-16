@@ -702,3 +702,8 @@ placement. That is harmless at 256 and would matter at thousands.
 - *Leading suspect:* a camera-to-head mount rotation that FK does not have.
 - *Next:* a 3-parameter mount fit across all pairs, with pitch rows held out.
 - *What FK gets right.* FK and the images agree that several stares moved 23°, not the commanded 17°. FK tracks the real joints to about 1°.
+
+**Mount fit (pre-registered, 2026-12-15): missed.** Hypothesis: the true camera is FK · M, with M a constant mount rotation fitted to the 30 image fits, leaving one pitch row out.
+- *Error:* the held-out median is 0.69° (bar < 0.3°) and 24/30 pairs are within 1° (bar ≥ 27).
+- *Stability:* the fold M's differ by about 1° in yaw (bar 0.5°). The all-row M is 1.46°.
+- *Reading:* a rigid mount barely helps, and the residual still grows with pitch. Next is a kinematic head model: axis directions plus joint scale or backlash.

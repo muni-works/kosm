@@ -305,6 +305,7 @@ fn main() {
         .collect();
 
     let mut errs = Vec::new();
+    let mut fits: Vec<(f64, M3, M3)> = Vec::new(); // (pitch, FK truth, image fit)
     println!("pair  cmd(y,p)->(y,p)   |FK| deg  ncc0   ncc   fd-rel    err(pitch,yaw,roll) deg   |err|  sweep-argmin(yaw,pitch) deg");
     for i in 0..stares.len() - 1 {
         let (ca, cb) = (&stares[i]["commanded"], &stares[i + 1]["commanded"]);
@@ -367,8 +368,73 @@ fn main() {
             best.2
         );
         errs.push(e);
+        fits.push((ca["pitch"].as_f64().unwrap(), truth, r));
     }
     errs.sort_by(f64::total_cmp);
     let pass = errs.iter().filter(|&&e| e < 1.0).count();
     println!("\n{} pairs: {pass} within 1.0°, median {:.3}°", errs.len(), errs[errs.len() / 2]);
+    mount(&fits);
+}
+
+/// Pair error (deg) if the true camera is FK · M: the pair is Mᵀ T M.
+fn mount_err(m: &M3, t: &M3, r: &M3) -> f64 {
+    angle(&mul(&tr(r), &mul(&tr(m), &mul(t, m)))).to_degrees()
+}
+
+/// A constant camera-mount rotation, fitted by descent on Σ err² with
+/// central-difference gradients (3 params), from identity.
+fn fit_mount(data: &[&(f64, M3, M3)]) -> [f64; 3] {
+    let f = |w: [f64; 3]| data.iter().map(|(_, t, r)| mount_err(&exp(w), t, r).powi(2)).sum::<f64>();
+    let (mut w, mut step) = ([0.0; 3], 1e-2);
+    for _ in 0..2000 {
+        let h = 1e-6;
+        let g = [0, 1, 2].map(|j| {
+            let (mut a, mut b) = (w, w);
+            a[j] += h;
+            b[j] -= h;
+            (f(a) - f(b)) / (2.0 * h)
+        });
+        let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-15);
+        let f0 = f(w);
+        let wn = [0, 1, 2].map(|j| w[j] - step * g[j] / gn);
+        if f(wn) < f0 {
+            w = wn;
+            step *= 1.3;
+        } else {
+            step *= 0.5;
+            if step < 1e-9 {
+                break;
+            }
+        }
+    }
+    w
+}
+
+/// Leave one pitch row out: fit M on the others, score the held-out row.
+fn mount(fits: &[(f64, M3, M3)]) {
+    let mut rows: Vec<f64> = fits.iter().map(|f| f.0).collect();
+    rows.dedup();
+    println!("\nmount fit, leave one pitch row out (M as rotvec in camera axes, deg)");
+    let mut held = Vec::new();
+    for &p in &rows {
+        let train: Vec<_> = fits.iter().filter(|f| f.0 != p).collect();
+        let w = fit_mount(&train);
+        let m = exp(w);
+        let e: Vec<f64> = fits.iter().filter(|f| f.0 == p).map(|(_, t, r)| mount_err(&m, t, r)).collect();
+        println!("  held pitch {p:+.2}: M = ({:+.2}, {:+.2}, {:+.2})  held-out errs {:?}", w[0].to_degrees(), w[1].to_degrees(), w[2].to_degrees(), e.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>());
+        held.extend(e);
+    }
+    let all: Vec<_> = fits.iter().collect();
+    let w = fit_mount(&all);
+    held.sort_by(f64::total_cmp);
+    println!(
+        "  held-out: {}/{} within 1.0°, median {:.3}°;  all-row M = ({:+.2}, {:+.2}, {:+.2})° |M| {:.2}°",
+        held.iter().filter(|&&e| e < 1.0).count(),
+        held.len(),
+        held[held.len() / 2],
+        w[0].to_degrees(),
+        w[1].to_degrees(),
+        w[2].to_degrees(),
+        angle(&exp(w)).to_degrees()
+    );
 }
