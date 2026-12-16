@@ -374,6 +374,104 @@ fn main() {
     let pass = errs.iter().filter(|&&e| e < 1.0).count();
     println!("\n{} pairs: {pass} within 1.0°, median {:.3}°", errs.len(), errs[errs.len() / 2]);
     mount(&fits);
+
+    // FK's pitch axis in the camera frame: same yaw, adjacent pitch (stares i, i+7).
+    let mut ph = [0.0; 3];
+    for i in 0..stares.len() - 7 {
+        if stares[i]["commanded"]["yaw"] != stares[i + 7]["commanded"]["yaw"] {
+            continue;
+        }
+        let w = log(&mul(&tr(&rot[i]), &rot[i + 7]));
+        let n = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+        let sg = if ph[0] * w[0] + ph[1] * w[1] + ph[2] * w[2] < 0.0 { -1.0 } else { 1.0 };
+        for j in 0..3 {
+            ph[j] += sg * w[j] / n;
+        }
+    }
+    let n = (ph[0] * ph[0] + ph[1] * ph[1] + ph[2] * ph[2]).sqrt();
+    let ph = ph.map(|v| v / n);
+    println!("\nFK pitch axis in camera frame: ({:+.3}, {:+.3}, {:+.3})", ph[0], ph[1], ph[2]);
+    head(&fits, ph);
+}
+
+/// The head model's pair rotation: yaw scale, pitch-proportional error about
+/// FK's pitch axis, then a mount. θ = [s_y, s_p, m0, m1, m2].
+fn head_pair(th: &[f64; 5], ph: [f64; 3], pitch: f64, t: &M3) -> M3 {
+    let w = log(t).map(|v| v * (1.0 + th[0]));
+    let c = exp(ph.map(|v| v * th[1] * pitch));
+    let m = exp([th[2], th[3], th[4]]);
+    let inner = mul(&tr(&c), &mul(&exp(w), &c));
+    mul(&tr(&m), &mul(&inner, &m))
+}
+
+fn fit_head(data: &[&(f64, M3, M3)], ph: [f64; 3]) -> [f64; 5] {
+    let f = |th: [f64; 5]| data.iter().map(|(p, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *p, t))).powi(2)).sum::<f64>();
+    let (mut th, mut step) = ([0.0; 5], 1e-2);
+    for _ in 0..5000 {
+        let h = 1e-7;
+        let g: Vec<f64> = (0..5)
+            .map(|j| {
+                let (mut a, mut b) = (th, th);
+                a[j] += h;
+                b[j] -= h;
+                (f(a) - f(b)) / (2.0 * h)
+            })
+            .collect();
+        let gn = g.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-15);
+        let mut tn = th;
+        for j in 0..5 {
+            tn[j] -= step * g[j] / gn;
+        }
+        if f(tn) < f(th) {
+            th = tn;
+            step *= 1.3;
+        } else {
+            step *= 0.5;
+            if step < 1e-10 {
+                break;
+            }
+        }
+    }
+    th
+}
+
+fn head(fits: &[(f64, M3, M3)], ph: [f64; 3]) {
+    let mut rows: Vec<f64> = fits.iter().map(|f| f.0).collect();
+    rows.dedup();
+    println!("head model, leave one pitch row out: s_y, s_p, M (deg)");
+    let mut held = Vec::new();
+    for &p in &rows {
+        let train: Vec<_> = fits.iter().filter(|f| f.0 != p).collect();
+        let th = fit_head(&train, ph);
+        let e: Vec<f64> = fits.iter().filter(|f| f.0 == p).map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees()).collect();
+        println!(
+            "  held {p:+.2}: s_y {:+.4} s_p {:+.4} M ({:+.2},{:+.2},{:+.2})  errs {:?}",
+            th[0],
+            th[1],
+            th[2].to_degrees(),
+            th[3].to_degrees(),
+            th[4].to_degrees(),
+            e.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>()
+        );
+        held.extend(e);
+    }
+    let all: Vec<_> = fits.iter().collect();
+    let th = fit_head(&all, ph);
+    let mut ins: Vec<f64> = fits.iter().map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees()).collect();
+    ins.sort_by(f64::total_cmp);
+    held.sort_by(f64::total_cmp);
+    println!(
+        "  held-out: {}/{} within 1.0°, median {:.3}°;  all rows: s_y {:+.4} s_p {:+.4} M ({:+.2},{:+.2},{:+.2})°, in-sample median {:.3}°",
+        held.iter().filter(|&&e| e < 1.0).count(),
+        held.len(),
+        held[held.len() / 2],
+        th[0],
+        th[1],
+        th[2].to_degrees(),
+        th[3].to_degrees(),
+        th[4].to_degrees(),
+        ins[ins.len() / 2]
+    );
 }
 
 /// Pair error (deg) if the true camera is FK · M: the pair is Mᵀ T M.

@@ -707,3 +707,10 @@ placement. That is harmless at 256 and would matter at thousands.
 - *Error:* the held-out median is 0.69° (bar < 0.3°) and 24/30 pairs are within 1° (bar ≥ 27).
 - *Stability:* the fold M's differ by about 1° in yaw (bar 0.5°). The all-row M is 1.46°.
 - *Reading:* a rigid mount barely helps, and the residual still grows with pitch. Next is a kinematic head model: axis directions plus joint scale or backlash.
+
+**Head model (pre-registered, 2026-12-15): one of three bars met.** Parameters: yaw scale, pitch scale and mount (5 in all), fitted with one pitch row held out at a time.
+- *Met:* 29/30 held-out pairs within 1°.
+- *Missed:* the held-out median is 0.57° (bar < 0.3°), and the mount's yaw part moves by about 1° between folds.
+- *Robust finding:* the images see 2.7 % more yaw than FK (s_y 0.022–0.032 in every fold).
+- *What is left:* the in-sample median stays at 0.50°. That residual is per-stare (backlash or settling), not a smooth head calibration.
+- *Progress:* the median went 0.76° (FK) → 0.69° (mount) → 0.57° (head model).
