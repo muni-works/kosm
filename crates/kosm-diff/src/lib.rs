@@ -118,6 +118,15 @@ impl Plant {
     }
 
     /// `q` after `steps` steps.
+    /// [`Plant::rollout`] whose contact solve does not stop when the
+    /// residual stalls: the retry when the adjoint refuses a non-KKT point.
+    fn patient<'a>(&'a self, theta: &[f64], steps: usize, ctrl: &'a dyn Fn(usize) -> DVec, tol: f64) -> ConvexContactRollout<'a> {
+        let mut r = self.rollout(theta, steps, ctrl);
+        r.config.no_stall_exit = true;
+        r.config.tolerance = tol;
+        r
+    }
+
     pub fn q_at(&self, theta: &[f64], steps: usize) -> Vec<f64> {
         let nv = self.model.nv;
         let ctrl = move |_: usize| DVec::zeros(nv);
@@ -143,7 +152,16 @@ impl Plant {
         let val = |q: &[f64], _: &[f64]| q.iter().zip(&gq).map(|(a, b)| a * b).sum();
         let grad = |_: &[f64], v: &[f64]| (gq.clone(), vec![0.0; v.len()]);
         let obj = FinalStateObjective { value: &val, gradient: &grad };
-        let g = convex_adjoint_gradient(&self.rollout(theta, steps, &ctrl), &obj).map_err(|e| format!("{e}"))?;
+        let g = match convex_adjoint_gradient(&self.rollout(theta, steps, &ctrl), &obj) {
+            Ok(g) => g,
+            // A stalled solve (§7: "phyz refused a non-KKT contact solve")
+            // gets one retry that runs to the iteration cap instead.
+            Err(_) => match convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-12), &obj) {
+                Ok(g) => g,
+                // Then a tolerance the solve can reach (it stalls between 1e-8 and 1e-7).
+                Err(_) => convex_adjoint_gradient(&self.patient(theta, steps, &ctrl, 1e-6), &obj).map_err(|e| format!("{e}"))?,
+            },
+        };
         Ok(self
             .knobs
             .iter()
@@ -187,6 +205,27 @@ impl Plant {
             })
             .collect())
     }
+}
+
+thread_local! {
+    /// `Kernels::new` compiles C; keep one per graph width per thread
+    /// (§7's correction: without this the compiler is most of a step).
+    static KERNELS: std::cell::RefCell<Vec<(usize, Kernels)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` with this thread's cached kernels of `width`.
+pub fn with_kernels<R>(width: usize, f: impl FnOnce(&mut Kernels) -> R) -> R {
+    KERNELS.with(|c| {
+        let mut c = c.borrow_mut();
+        let i = match c.iter().position(|(w, _)| *w == width) {
+            Some(i) => i,
+            None => {
+                c.push((width, Kernels::new(width, true)));
+                c.len() - 1
+            }
+        };
+        f(&mut c[i].1)
+    })
 }
 
 /// The light half: an irys scene whose placement `body` is the phyz body.
@@ -234,7 +273,7 @@ impl Chain {
 
     /// The frames at `θ`, one image (`w·h·3`) each, drawn with `seed`.
     pub fn render(&mut self, theta: &[f64], seed: u64) -> Vec<Vec<f64>> {
-        let mut k = Kernels::for_scene(&self.eye.scene, true);
+        let width = self.eye.scene.graph_width();
         let frames = self.frames.clone();
         frames
             .iter()
@@ -243,8 +282,9 @@ impl Chain {
                 let q = self.plant.q_at(theta, n);
                 self.pose(&q);
                 let sd = seed.wrapping_mul(1000) + f as u64;
-                let (l, _) = prb::forward(&self.eye.scene, &THETA_LOOK, sd, &mut k);
-                prb::image(&self.eye.scene, sd, &l)
+                let scene = &self.eye.scene;
+                let (l, _) = with_kernels(width, |k| prb::forward(scene, &THETA_LOOK, sd, k));
+                prb::image(scene, sd, &l)
             })
             .collect()
     }
@@ -270,13 +310,50 @@ impl Chain {
 
     /// `dℒ/dθ` for `ℒ = Σ_t ⟨g_t, I_t⟩` (`g_t` per frame, fixed): the chain.
     /// Returns `(dℒ/dθ, per-frame ∂ℒ/∂q_t)`.
+    /// [`Chain::pixel_grad`] split three ways, with phase 2f's secondary
+    /// edge term (shadows, occlusion seen from a path vertex) when `sec` is
+    /// given: `(primary edge, interior, secondary)`, each `∂ℒ/∂q`.
+    pub fn pixel_grad_parts(
+        &mut self,
+        q: &[f64],
+        d_img: &[f64],
+        seed: u64,
+        sec: Option<&irys_diff::secondary::Secondary>,
+    ) -> [Vec<f64>; 3] {
+        self.pose(q);
+        let n_edge = self.n_edge;
+        let kw = 2 * 2 * n_edge * self.eye.scene.wavelengths;
+        let m = &self.plant.model;
+        let rig = Rig { moving: vec![self.eye.body], place: Box::new(move |q: &[f64]| vec![pose_of(m, q)]) };
+        let scene = &mut self.eye.scene;
+        let edges = Edges::new(scene);
+        let tan = Tangents::rig(scene, &rig, q);
+        let (ge, _) = vis::boundary(scene, &edges, &rig, q, d_img, n_edge, 500 + seed, |sc| {
+            with_kernels(kw, |k| prb::forward(sc, &THETA_LOOK, 500 + seed, k).0)
+        });
+        let (gi, gs) = interior::interior_with(scene, &tan, &THETA_LOOK, 900 + seed, d_img, sec);
+        [ge, gi, gs]
+    }
+
     pub fn grad_linear(&mut self, theta: &[f64], g: &[Vec<f64>], seed: u64) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
+        self.grad_linear_sec(theta, g, seed, None)
+    }
+
+    /// [`Chain::grad_linear`] with the secondary edge term (shadows) added
+    /// when `sec` is given: what a body on the floor needs (§7, slide).
+    pub fn grad_linear_sec(
+        &mut self,
+        theta: &[f64],
+        g: &[Vec<f64>],
+        seed: u64,
+        sec: Option<&irys_diff::secondary::Secondary>,
+    ) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
         let mut out = vec![0.0; theta.len()];
         let mut gqs = Vec::new();
         for (f, &n) in self.frames.clone().iter().enumerate() {
             let q = self.plant.q_at(theta, n);
-            let (ge, gi) = self.pixel_grad(&q, &g[f], seed.wrapping_mul(1000) + f as u64);
-            let gq: Vec<f64> = ge.iter().zip(&gi).map(|(a, b)| a + b).collect();
+            let [ge, gi, gs] = self.pixel_grad_parts(&q, &g[f], seed.wrapping_mul(1000) + f as u64, sec);
+            let gq: Vec<f64> = ge.iter().zip(&gi).zip(&gs).map(|((a, b), c)| a + b + c).collect();
             for (o, d) in out.iter_mut().zip(self.plant.vjp(theta, n, &gq)?) {
                 *o += d;
             }

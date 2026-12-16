@@ -770,6 +770,15 @@ reach e ≤ E* is ≤ 60 s (half the compute). **It wins the bet** if it wins
 both cases. H is reported against the same E* but does not decide the bet.
 If G never reaches E* on a seed, that seed's time is ∞.
 
+*Amendment, before any scored run* (after an 8 s, one-seed smoke run of
+case B that exercised the harness, not scored). phyz's adjoint refuses a
+contact solve that stalls short of its 1e-12 tolerance (§7's fit stopped on
+this). `Plant::vjp` now retries such a rollout once running to the
+2000-iteration cap, then once at tolerance 1e-6; the retries' time counts
+against G and H. If all three refuse, G takes the Adam step with a zero
+gradient (the momentum carries it). The CEM arm in the smoke run managed
+~1 generation per second, the gradient ~1–2 iterations per second.
+
 *What a loss means.* If G does not win both cases, kosm's edge on contact is
 the sensor (a correct, portable, batched path-traced camera), not
 differentiability, and the docs say so.

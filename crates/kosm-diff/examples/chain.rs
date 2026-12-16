@@ -85,6 +85,11 @@ fn main() {
     if !args.iter().any(|a| a == "ballistic") {
         cases.push(slide(size, spp));
     }
+    if let Some(i) = args.iter().position(|a| a == "slideprobe") {
+        let lift: f64 = args.get(i + 1).and_then(|a| a.parse().ok()).unwrap_or(0.0);
+        slide_probe(slide(size, spp), lift * 1e-3, quick);
+        return;
+    }
     if args.iter().any(|a| a == "probe") {
         probe(ballistic(size, spp));
         return;
@@ -174,11 +179,13 @@ fn run(mut c: Case, quick: bool) {
     }
 
     // 2. the chain against central differences of the whole pipeline.
+    let sec = (ch.eye.scene.blas().len() > 0 && c.name.starts_with("slide") && std::env::var("KOSM_NO_SEC").is_err())
+        .then(|| irys_diff::secondary::Secondary::new(&ch.eye.scene));
     let seeds = if quick { 4 } else { 12 };
     let t0 = Instant::now();
     let mut runs = Vec::new();
     for sd in 0..seeds {
-        runs.push(ch.grad_linear(&c.start, &g, 10 + sd).expect("adjoint").0);
+        runs.push(ch.grad_linear_sec(&c.start, &g, 10 + sd, sec.as_ref()).expect("adjoint").0);
     }
     let te = t0.elapsed();
     let (gm, gs) = stats(&runs);
@@ -235,7 +242,7 @@ fn run(mut c: Case, quick: bool) {
         let img = ch.render(&th, 2000 + it as u64);
         let g: Vec<Vec<f64>> = img.iter().zip(&target).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect();
         let l2: f64 = img.iter().zip(&target).flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2))).sum();
-        let (gr, _) = match ch.grad_linear(&th, &g, 3000 + it as u64) {
+        let (gr, _) = match ch.grad_linear_sec(&th, &g, 3000 + it as u64, sec.as_ref()) {
             Ok(x) => x,
             Err(e) => {
                 println!("adjoint refused at it {it}: {e}");
@@ -305,4 +312,57 @@ fn residual(ch: &mut Chain, start: &[f64], truth: &[f64]) -> Vec<Vec<f64>> {
     let b = ch.render(truth, 92);
     ch.eye.scene.spp = spp;
     a.iter().zip(&b).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect()
+}
+
+/// The slide's pixel gradient at the last frame, split into primary edge,
+/// interior and secondary (shadow) terms, against central differences of
+/// the whole render. `lift` raises the box off the floor (metres) to part
+/// the contact curve from the shadow.
+fn slide_probe(mut c: Case, lift: f64, quick: bool) {
+    let ch = &mut c.chain;
+    let f = ch.frames.len() - 1;
+    let g = residual(ch, &c.start, &c.truth).swap_remove(f);
+    let mut q = ch.plant.q_at(&c.start, ch.frames[f]);
+    q[POS + 2] += lift;
+    let sec = irys_diff::secondary::Secondary::new(&ch.eye.scene);
+    let ns = if quick { 6 } else { 16 };
+    let mut parts: [Vec<Vec<f64>>; 3] = Default::default();
+    let t0 = Instant::now();
+    for sd in 0..ns {
+        let p = ch.pixel_grad_parts(&q, &g, 40 + sd, Some(&sec));
+        for (k, v) in p.iter().enumerate() {
+            parts[k].push(vec![v[POS], v[POS + 2]]);
+        }
+    }
+    let te = t0.elapsed() / ns as u32;
+    let st: Vec<_> = parts.iter().map(|r| stats(r)).collect();
+    let k = if quick { 16 } else { 32 };
+    let hq = 4e-3;
+    let mut cdr = Vec::new();
+    for sd in 0..if quick { 2 } else { 4 } {
+        let mut r = Vec::new();
+        for &j in &[POS, POS + 2] {
+            let mut side = |d: f64| {
+                let mut qq = q.clone();
+                qq[j] += d;
+                ch.loss_at_q(&qq, &g, k, 7100 + sd)
+            };
+            r.push((side(hq) - side(-hq)) / (2.0 * hq));
+        }
+        cdr.push(r);
+    }
+    let (cm, cs) = stats(&cdr);
+    println!("slide probe, lift {:.1} mm, {ns} seeds, {te:.1?}/estimate", lift * 1e3);
+    for (n, j) in ["x", "z"].iter().enumerate() {
+        let tot = st[0].0[n] + st[1].0[n] + st[2].0[n];
+        let se = (st[0].1[n].powi(2) + st[1].1[n].powi(2) + st[2].1[n].powi(2)).sqrt();
+        let p1 = st[0].0[n] + st[1].0[n];
+        let se1 = (st[0].1[n].powi(2) + st[1].1[n].powi(2)).sqrt();
+        println!(
+            "∂ℒ/∂{j}: edge {:+.3e}±{:.1e} int {:+.3e}±{:.1e} sec {:+.3e}±{:.1e} | e+i {:+.3e} (z {:+.1}) | all {:+.3e}±{:.1e} (z {:+.1}) | CD {:+.3e}±{:.1e}",
+            st[0].0[n], st[0].1[n], st[1].0[n], st[1].1[n], st[2].0[n], st[2].1[n],
+            p1, (p1 - cm[n]) / (se1.powi(2) + cs[n].powi(2)).sqrt(),
+            tot, se, (tot - cm[n]) / (se.powi(2) + cs[n].powi(2)).sqrt(), cm[n], cs[n]
+        );
+    }
 }
