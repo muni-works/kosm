@@ -1,5 +1,6 @@
 use crate::pool::{self, Drop};
 #[test]
+#[ignore = "diagnostic print, no assertion; fine water on a CPU runner takes hours"]
 fn surface_across_the_box_edge() {
     let mut d = Drop::new(1.3).with_water(0.05);
     for _ in 0..17 {
@@ -43,6 +44,7 @@ fn caustic_of_flat_water_is_one() {
 }
 
 #[test]
+#[ignore = "diagnostic print, no assertion; fine water on a CPU runner takes hours"]
 fn seam_profile_at_impact() {
     let h: f64 = std::env::var("KOSM_TEST_H").ok().and_then(|v| v.parse().ok()).unwrap_or(0.025);
     let frame: usize = std::env::var("KOSM_TEST_FRAME").ok().and_then(|v| v.parse().ok()).unwrap_or(46);
