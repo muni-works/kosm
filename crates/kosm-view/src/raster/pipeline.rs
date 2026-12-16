@@ -156,7 +156,13 @@ pub struct Raster {
     caustic_tex: wgpu::Texture,
     caustic_res: (u32, u32),
     meshes: Vec<MeshGpu>,
-    colour: Option<(Arc<wgpu::Texture>, wgpu::TextureView, wgpu::TextureView, u32, u32)>,
+    colour: Option<(
+        Arc<wgpu::Texture>,
+        wgpu::TextureView,
+        wgpu::TextureView,
+        u32,
+        u32,
+    )>,
 }
 
 impl Raster {
@@ -223,23 +229,24 @@ impl Raster {
         let shadow_map = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("raster shadow map"),
-                size: wgpu::Extent3d { width: SHADOW, height: SHADOW, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: SHADOW,
+                    height: SHADOW,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&Default::default());
 
         // The caustic receivers: one array layer per rectangle, always two, so
         // a frame with no map binds the same pipeline as a frame with one.
-        let caustic_res = scene
-            .caustics
-            .first()
-            .map(|q| q.res)
-            .unwrap_or((4, 4));
+        let caustic_res = scene.caustics.first().map(|q| q.res).unwrap_or((4, 4));
         let caustic_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("raster caustics"),
             size: wgpu::Extent3d {
@@ -322,25 +329,43 @@ impl Raster {
             label: Some("raster"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: materials.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: probes.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: materials.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: probes.as_entire_binding(),
+                },
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&shadow_map),
                 },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&compare) },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&compare),
+                },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(
-                        &caustic_tex.create_view(&wgpu::TextureViewDescriptor {
+                    resource: wgpu::BindingResource::TextureView(&caustic_tex.create_view(
+                        &wgpu::TextureViewDescriptor {
                             dimension: Some(wgpu::TextureViewDimension::D2Array),
                             ..Default::default()
-                        }),
-                    ),
+                        },
+                    )),
                 },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&linear) },
-                wgpu::BindGroupEntry { binding: 7, resource: probe_inside.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::Sampler(&linear),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: probe_inside.as_entire_binding(),
+                },
             ],
         });
 
@@ -351,27 +376,62 @@ impl Raster {
         let shadow_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("raster shadow"),
             layout: &shadow_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: shadow_uniforms.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_uniforms.as_entire_binding(),
+            }],
         });
 
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 0,
+                    shader_location: 0,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 12,
+                    shader_location: 1,
+                },
             ],
         };
         let instance_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Instance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 2 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 3 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 4 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 5 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32x4, offset: 64, shader_location: 6 },
-                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 80, shader_location: 7 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 0,
+                    shader_location: 2,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 16,
+                    shader_location: 3,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 32,
+                    shader_location: 4,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 48,
+                    shader_location: 5,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Uint32x4,
+                    offset: 64,
+                    shader_location: 6,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 80,
+                    shader_location: 7,
+                },
             ],
         };
 
@@ -402,7 +462,10 @@ impl Raster {
             // Authored solids are inconsistently wound — the ride tier found
             // this and the cove's are no better — so nothing is culled and
             // the fragment stage flips a normal that faces away.
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
@@ -430,7 +493,10 @@ impl Raster {
                 compilation_options: Default::default(),
             },
             fragment: None,
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
@@ -502,8 +568,11 @@ impl Raster {
         for mesh in &scene.meshes {
             let cap = mesh.instances.len().max(1) as u32;
             let filler = [Vertex::default()];
-            let verts: &[Vertex] =
-                if mesh.vertices.is_empty() { &filler } else { mesh.vertices.as_slice() };
+            let verts: &[Vertex] = if mesh.vertices.is_empty() {
+                &filler
+            } else {
+                mesh.vertices.as_slice()
+            };
             meshes.push(MeshGpu {
                 vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("raster mesh"),
@@ -555,7 +624,11 @@ impl Raster {
     /// Re-upload the probe volume and its inside-solid mask. A level whose
     /// sun moves between bakes changes both.
     pub fn upload_probes(&self, queue: &wgpu::Queue, scene: &Scene) {
-        queue.write_buffer(&self.probes, 0, bytemuck::cast_slice(&probe_words(&scene.probes)));
+        queue.write_buffer(
+            &self.probes,
+            0,
+            bytemuck::cast_slice(&probe_words(&scene.probes)),
+        );
         queue.write_buffer(
             &self.probe_inside,
             0,
@@ -582,7 +655,11 @@ impl Raster {
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.caustic_tex,
                     mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
                     aspect: wgpu::TextureAspect::All,
                 },
                 bytemuck::cast_slice(&half),
@@ -591,7 +668,11 @@ impl Raster {
                     bytes_per_row: Some(w * 8),
                     rows_per_image: Some(h),
                 },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
         }
     }
@@ -619,7 +700,9 @@ impl Raster {
         queue.write_buffer(
             &self.shadow_uniforms,
             0,
-            bytemuck::bytes_of(&ShadowUniforms { sun_view_proj: fr.view_proj }),
+            bytemuck::bytes_of(&ShadowUniforms {
+                sun_view_proj: fr.view_proj,
+            }),
         );
 
         let d = scene.sun.direction;
@@ -637,11 +720,26 @@ impl Raster {
                 frame.camera.eye.z as f32,
                 frame.exposure,
             ],
-            sun_dir: [d[0] as f32, d[1] as f32, d[2] as f32, scene.sun.angular_radius as f32],
+            sun_dir: [
+                d[0] as f32,
+                d[1] as f32,
+                d[2] as f32,
+                scene.sun.angular_radius as f32,
+            ],
             sun_irr_a: [irr[0], irr[1], irr[2], irr[3]],
             sun_irr_b: [irr[4], irr[5], 0.0, 0.0],
-            probe_origin: [po[0] as f32, po[1] as f32, po[2] as f32, scene.probes.spacing as f32],
-            probe_dims: [dims[0], dims[1], dims[2], scene.probes.suns.len().max(1) as u32],
+            probe_origin: [
+                po[0] as f32,
+                po[1] as f32,
+                po[2] as f32,
+                scene.probes.spacing as f32,
+            ],
+            probe_dims: [
+                dims[0],
+                dims[1],
+                dims[2],
+                scene.probes.suns.len().max(1) as u32,
+            ],
             knobs: [
                 frame.sun_index as f32,
                 // The bias, already in the shadow map's own clip depth: one
@@ -652,7 +750,12 @@ impl Raster {
                 SHADOW as f32,
                 frame.time,
             ],
-            sea: [sea.z as f32, sea.slope as f32, sea.waterline_y as f32, sea.reach as f32],
+            sea: [
+                sea.z as f32,
+                sea.slope as f32,
+                sea.waterline_y as f32,
+                sea.reach as f32,
+            ],
             swell: [
                 sea.swell[0] as f32,
                 sea.swell[1] as f32,
@@ -808,7 +911,11 @@ impl Raster {
         }
         let colour = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("raster colour"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -821,7 +928,11 @@ impl Raster {
         });
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("raster depth"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -838,7 +949,10 @@ impl Raster {
             label: Some("raster blit"),
             layout: &self.blit_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cv) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&cv),
+                },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.blit_sampler),
@@ -866,12 +980,20 @@ fn quad_vec4(quads: &[CausticQuad], f: impl Fn(&CausticQuad) -> [f64; 3]) -> [[f
 /// honest.
 fn probe_words(v: &super::ProbeVolume) -> Vec<f32> {
     use super::probes::{BANDS, SH};
-    if v.data.is_empty() { vec![0.0; SH * BANDS] } else { v.data.clone() }
+    if v.data.is_empty() {
+        vec![0.0; SH * BANDS]
+    } else {
+        v.data.clone()
+    }
 }
 
 /// The inside-solid bitmask, one bit per probe, x fastest.
 fn inside_words(v: &super::ProbeVolume) -> Vec<u32> {
-    if v.inside.is_empty() { vec![0u32] } else { v.inside.clone() }
+    if v.inside.is_empty() {
+        vec![0u32]
+    } else {
+        v.inside.clone()
+    }
 }
 
 /// IEEE binary16 from a binary32. Round-to-nearest-even on the mantissa,

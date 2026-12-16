@@ -283,7 +283,10 @@ pub fn convex_hull(points: &[Vec3]) -> Option<Hull> {
     if vertices.len() < 4 || out_faces.len() < 4 {
         return None;
     }
-    Some(Hull { vertices, faces: out_faces })
+    Some(Hull {
+        vertices,
+        faces: out_faces,
+    })
 }
 
 /// Volume, centre of mass, and inertia of a closed triangle mesh.
@@ -374,7 +377,12 @@ pub fn mass_properties(vertices: &[Vec3], faces: &[[u32; 3]], density: f64) -> M
         iyz + mass * cy * cz,
         iz - mass * (cx * cx + cy * cy),
     );
-    MassProperties { volume, com, inertia, mass }
+    MassProperties {
+        volume,
+        com,
+        inertia,
+        mass,
+    }
 }
 
 /// The mass properties of a compound: several pieces, one rigid body.
@@ -419,7 +427,12 @@ pub fn compound_mass_properties(pieces: &[Hull], density: f64) -> MassProperties
         );
         inertia = inertia + p.inertia + shift;
     }
-    MassProperties { volume, com, inertia, mass }
+    MassProperties {
+        volume,
+        com,
+        inertia,
+        mass,
+    }
 }
 
 /// How wrong one hull is about a shape: the fraction of its volume that is
@@ -498,7 +511,9 @@ fn hull_of(vertices: &[Vec3], faces: &[[u32; 3]], tris: &[usize]) -> Option<(Hul
         }
     }
     let hull = convex_hull(&pts)?;
-    let v = mass_properties(&hull.vertices, &hull.faces, 1.0).volume.abs();
+    let v = mass_properties(&hull.vertices, &hull.faces, 1.0)
+        .volume
+        .abs();
     Some((hull, v))
 }
 
@@ -626,7 +641,11 @@ mod tests {
         let volume = 8.0 * half.x * half.y * half.z;
         assert!((m.volume - volume).abs() < 1e-12, "volume {}", m.volume);
         assert!((m.mass - 800.0 * volume).abs() < 1e-9);
-        assert!((m.com - Vec3::new(0.3, -0.7, 1.1)).norm() < 1e-12, "com {:?}", m.com);
+        assert!(
+            (m.com - Vec3::new(0.3, -0.7, 1.1)).norm() < 1e-12,
+            "com {:?}",
+            m.com
+        );
 
         // m/12 · (b² + c²) about each axis, with the full side lengths.
         let (lx, ly, lz) = (2.0 * half.x, 2.0 * half.y, 2.0 * half.z);
@@ -695,9 +714,14 @@ mod tests {
 
         let one = decompose(&v, &f, 1, 0.0);
         assert_eq!(one.len(), 1);
-        let one_v = mass_properties(&one[0].vertices, &one[0].faces, 1.0).volume.abs();
+        let one_v = mass_properties(&one[0].vertices, &one[0].faces, 1.0)
+            .volume
+            .abs();
         let lump = hull_error(one_v, true_volume);
-        assert!(lump > 0.3, "a single hull over an L should be badly wrong: {lump}");
+        assert!(
+            lump > 0.3,
+            "a single hull over an L should be badly wrong: {lump}"
+        );
 
         let many = decompose(&v, &f, 4, 0.05);
         assert!(many.len() > 1, "the decomposition refused to split");

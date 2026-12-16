@@ -174,12 +174,19 @@ impl Map {
             }
             None => None,
         };
-        Ok(Map { dir: dir.to_path_buf(), manifest, sdf })
+        Ok(Map {
+            dir: dir.to_path_buf(),
+            manifest,
+            sdf,
+        })
     }
 
     /// Absolute path of the collision mesh, when there is a physics layer.
     pub fn mesh_path(&self) -> Option<PathBuf> {
-        self.manifest.collision.as_ref().map(|c| self.dir.join(&c.mesh))
+        self.manifest
+            .collision
+            .as_ref()
+            .map(|c| self.dir.join(&c.mesh))
     }
 
     /// Absolute path of the mesh's per-vertex colour, when it was baked.
@@ -293,8 +300,9 @@ pub fn attach_splat(
 
     let manifest_path = dir.join("map.toml");
     let mut manifest = match std::fs::read_to_string(&manifest_path) {
-        Ok(text) => toml::from_str::<MapManifest>(&text)
-            .map_err(|e| MapError::Manifest(e.to_string()))?,
+        Ok(text) => {
+            toml::from_str::<MapManifest>(&text).map_err(|e| MapError::Manifest(e.to_string()))?
+        }
         Err(_) => MapManifest {
             name: name
                 .map(str::to_string)
@@ -325,7 +333,9 @@ pub fn attach_splat(
             extent: None,
         },
     };
-    manifest.splat = Some(SplatLayer { path: "splat.ply".into() });
+    manifest.splat = Some(SplatLayer {
+        path: "splat.ply".into(),
+    });
     if manifest.extent.is_none() {
         manifest.extent = extent;
     }
@@ -346,9 +356,12 @@ mod tests {
                 mesh: "mesh.stl".into(),
                 sdf: "sdf.bin".into(),
                 cell: Some(0.02),
-            colour: None,
-        }),
-            align: Some(Align { rotate: "y-up-to-z-up".into(), translate: [0.0, 0.0, -1.31] }),
+                colour: None,
+            }),
+            align: Some(Align {
+                rotate: "y-up-to-z-up".into(),
+                translate: [0.0, 0.0, -1.31],
+            }),
             provenance: Some(Provenance {
                 captured: Some("2026-08-12".into()),
                 device: Some("iphone-lidar".into()),
@@ -392,7 +405,10 @@ mod tests {
         // And it must refuse to be stood on, in words an operator can act on.
         let err = map.standable().unwrap_err().to_string();
         assert!(err.contains("appearance-only"), "{err}");
-        assert!(err.contains("mapbake"), "the refusal must say what to do: {err}");
+        assert!(
+            err.contains("mapbake"),
+            "the refusal must say what to do: {err}"
+        );
     }
 
     #[test]
@@ -409,7 +425,10 @@ mod tests {
         fake_splat(&ply);
         let m = attach_splat(&dir, &ply, None, Some(crate::stl::UpAxis::YDown)).unwrap();
         assert_eq!(m.name, "lab", "attaching a splat renamed the map");
-        assert!(m.collision.is_some(), "attaching a splat dropped the physics layer");
+        assert!(
+            m.collision.is_some(),
+            "attaching a splat dropped the physics layer"
+        );
         assert_eq!(m.splat.unwrap().path, "splat.ply");
     }
 
@@ -419,7 +438,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let ply = dir.join("mesh.ply");
-        std::fs::write(&ply, "ply\nformat ascii 1.0\nelement vertex 0\nend_header\n").unwrap();
+        std::fs::write(
+            &ply,
+            "ply\nformat ascii 1.0\nelement vertex 0\nend_header\n",
+        )
+        .unwrap();
         assert!(attach_splat(&dir, &ply, None, Some(crate::stl::UpAxis::YDown)).is_err());
         // Nothing written: the mistake must not reach the directory.
         assert!(!dir.join("splat.ply").exists());

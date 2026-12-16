@@ -25,10 +25,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kosm_scan::SdfGrid;
 use phyz_collision::Collision;
-use phyz_contact::{ContactCache, ContactMaterial, ContactSolverConfig, assemble, find_contacts, find_ground_contacts_model, solve_contacts_warm};
+use phyz_contact::{
+    ContactCache, ContactMaterial, ContactSolverConfig, assemble, find_contacts,
+    find_ground_contacts_model, solve_contacts_warm,
+};
 use phyz_math::Vec3;
 use phyz_model::{Model, State};
-use phyz_rigid::{aba, forward_kinematics, integrate_configuration, rotate_free_joint_velocities, strip_free_joint_coriolis};
+use phyz_rigid::{
+    aba, forward_kinematics, integrate_configuration, rotate_free_joint_velocities,
+    strip_free_joint_coriolis,
+};
 
 /// What is under the feet.
 pub trait Ground: Send + Sync {
@@ -105,7 +111,11 @@ pub struct Netted<G> {
 
 impl<G: Ground> Netted<G> {
     pub fn new(ground: G, floor_z: f64) -> Self {
-        Self { ground, floor_z, caught: AtomicUsize::new(0) }
+        Self {
+            ground,
+            floor_z,
+            caught: AtomicUsize::new(0),
+        }
     }
 
     /// How many steps the net has carried. Zero, on a level that is closed.
@@ -139,7 +149,13 @@ impl<G: Ground> Ground for Netted<G> {
 /// A controller wants it — what is under the feet is how steep the ground is —
 /// and the contacts are already found here, so handing it back is free where
 /// asking for it again would not be.
-pub fn step_on(model: &Model, state: &mut State, ground: &dyn Ground, material: &ContactMaterial, cache: &mut ContactCache) -> Option<Vec3> {
+pub fn step_on(
+    model: &Model,
+    state: &mut State,
+    ground: &dyn Ground,
+    material: &ContactMaterial,
+    cache: &mut ContactCache,
+) -> Option<Vec3> {
     let dt = model.dt;
     let (xforms, _) = forward_kinematics(model, state);
     state.body_xform = xforms;

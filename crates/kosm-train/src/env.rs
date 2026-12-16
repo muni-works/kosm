@@ -91,7 +91,14 @@ where
 {
     /// `act_dim` is how many leading `ctrl` entries the policy writes; the
     /// observation width is measured once, off the task's seed-0 spawn.
-    pub fn new(task: T, step: S, observe: O, reward: R, act_dim: usize, control_every: usize) -> Self {
+    pub fn new(
+        task: T,
+        step: S,
+        observe: O,
+        reward: R,
+        act_dim: usize,
+        control_every: usize,
+    ) -> Self {
         assert!(control_every >= 1, "control_every must be at least 1");
         let obs_dim = observe(&task.build(&task.spawn(0))).len();
         Self {
@@ -170,7 +177,11 @@ where
         // Out of horizon is truncation, not termination: the value at the
         // last state is still worth bootstrapping.
         self.truncated = self.substep >= self.task.horizon();
-        StepOut { obs, reward: reward / self.control_every as f64, done: self.truncated }
+        StepOut {
+            obs,
+            reward: reward / self.control_every as f64,
+            done: self.truncated,
+        }
     }
 
     fn privileged(&self) -> Option<Vec<f64>> {
@@ -203,7 +214,13 @@ pub(crate) mod tests {
 
     impl Reach {
         pub(crate) fn new(target: f64, horizon: usize) -> Self {
-            Self { target, x: 0.0, v: 0.0, t: 0, horizon }
+            Self {
+                target,
+                x: 0.0,
+                v: 0.0,
+                t: 0,
+                horizon,
+            }
         }
     }
 
@@ -250,7 +267,6 @@ pub(crate) mod tests {
         }
         assert!(last.unwrap().done, "the horizon ends the episode");
     }
-
 
     /// A real core [`Task`] driven through [`TaskEnv`]: kosm's demo marble,
     /// dropped from a spawn-dependent height onto a plate, observed as
@@ -300,7 +316,11 @@ pub(crate) mod tests {
         assert_eq!(env.act_dim(), 0);
 
         let obs = env.reset(0);
-        assert!((obs[0] - 0.15).abs() < 1e-12, "spawn 0 starts at 0.15, got {}", obs[0]);
+        assert!(
+            (obs[0] - 0.15).abs() < 1e-12,
+            "spawn 0 starts at 0.15, got {}",
+            obs[0]
+        );
 
         // The horizon is 40 substeps and one control step is 10 of them, so
         // the fourth control step is the last.

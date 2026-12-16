@@ -384,7 +384,11 @@ mod tests {
     fn a_reference_render_is_identical_under_the_default_and_explicit_rectilinear() {
         let scene = test_scene();
         let cam = test_camera();
-        let opts = PathTraceOptions { spp: 4, seed: 0xbeef, ..Default::default() };
+        let opts = PathTraceOptions {
+            spp: 4,
+            seed: 0xbeef,
+            ..Default::default()
+        };
         let a = crate::cpu::render(&scene, &cam, 48, 32, &opts);
         let b = crate::cpu::render(
             &scene,
@@ -446,7 +450,10 @@ mod tests {
         };
         for k in 1..=8 {
             let f = k as f64 / 8.0;
-            assert!((angle(f) - half * f).abs() < 1e-12, "θ was not linear at r = {f}");
+            assert!(
+                (angle(f) - half * f).abs() < 1e-12,
+                "θ was not linear at r = {f}"
+            );
         }
         // On the axis there is no azimuth to speak of, and the ray is forward.
         let on_axis = cam.ray(0.0, 0.0, 1.0, 0.0, 0.0);

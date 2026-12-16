@@ -858,17 +858,32 @@ mod tests {
         // the boundary is inclusive, at exactly the photon's distance
         assert_eq!(map.power_within(o, up, 0.03), [3.0, 6.0, 9.0]);
         // and the wall photon is the only thing a wall-facing gather sees
-        assert_eq!(map.power_within(o, Vec3::new(1.0, 0.0, 0.0), 0.01), [16.0, 32.0, 48.0]);
+        assert_eq!(
+            map.power_within(o, Vec3::new(1.0, 0.0, 0.0), 0.01),
+            [16.0, 32.0, 48.0]
+        );
     }
 
     #[test]
     fn power_within_is_zero_where_no_photon_landed() {
         let map = floor_map(0.05);
         let up = Vec3::new(0.0, 0.0, 1.0);
-        assert_eq!(map.power_within(Point3::new(1.0, 1.0, 0.0), up, 0.05), [0.0; 3]);
-        assert_eq!(map.power_within(Point3::new(0.0, 0.0, 1.0), up, 0.05), [0.0; 3]);
-        assert_eq!(map.power_within(Point3::new(0.0, 0.0, 0.0), up, 0.0), [0.0; 3]);
-        assert_eq!(CausticMap::empty().power_within(Point3::new(0.0, 0.0, 0.0), up, 1.0), [0.0; 3]);
+        assert_eq!(
+            map.power_within(Point3::new(1.0, 1.0, 0.0), up, 0.05),
+            [0.0; 3]
+        );
+        assert_eq!(
+            map.power_within(Point3::new(0.0, 0.0, 1.0), up, 0.05),
+            [0.0; 3]
+        );
+        assert_eq!(
+            map.power_within(Point3::new(0.0, 0.0, 0.0), up, 0.0),
+            [0.0; 3]
+        );
+        assert_eq!(
+            CausticMap::empty().power_within(Point3::new(0.0, 0.0, 0.0), up, 1.0),
+            [0.0; 3]
+        );
     }
 
     /// The grid walk and the scan are two ways of asking one question, and a
@@ -894,7 +909,10 @@ mod tests {
         let want = map.power_within(o, up, map.radius());
         let got = map.irradiance(o, up);
         for k in 0..3 {
-            assert!((got[k] - want[k] / area).abs() < 1e-5, "{got:?} vs {want:?} / {area}");
+            assert!(
+                (got[k] - want[k] / area).abs() < 1e-5,
+                "{got:?} vs {want:?} / {area}"
+            );
         }
     }
 }

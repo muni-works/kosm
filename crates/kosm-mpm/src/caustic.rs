@@ -61,7 +61,14 @@ pub struct GpuCaustic {
     resolve: wgpu::ComputePipeline,
     cfg: wgpu::Buffer,
     /// Sized to the last call's grids and map; rebuilt when they change.
-    bufs: Option<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup, [u32; 3])>,
+    bufs: Option<(
+        wgpu::Buffer,
+        wgpu::Buffer,
+        wgpu::Buffer,
+        wgpu::Buffer,
+        wgpu::BindGroup,
+        [u32; 3],
+    )>,
 }
 
 /// Snell through a flat surface: the reference every ray is measured against.
@@ -82,14 +89,22 @@ impl GpuCaustic {
     }
 
     async fn new_async() -> Result<Self, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default()
+            })
             .await
             .map_err(|e| format!("no adapter: {e}"))?;
         let limits = adapter.limits();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor { label: Some("kosm-caustic"), required_limits: limits, ..Default::default() })
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("kosm-caustic"),
+                required_limits: limits,
+                ..Default::default()
+            })
             .await
             .map_err(|e| format!("no device: {e}"))?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -99,7 +114,11 @@ impl GpuCaustic {
         let ent = |binding: u32, ro: bool| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: ro }, has_dynamic_offset: false, min_binding_size: None },
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: ro },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -108,7 +127,11 @@ impl GpuCaustic {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 ent(1, true),
@@ -117,7 +140,11 @@ impl GpuCaustic {
                 ent(4, false),
             ],
         });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("caustic"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("caustic"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let pipe = |name: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(name),
@@ -134,7 +161,16 @@ impl GpuCaustic {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Ok(Self { clear: pipe("caustic_clear"), trace: pipe("caustic_trace"), resolve: pipe("caustic_resolve"), device, queue, layout, cfg, bufs: None })
+        Ok(Self {
+            clear: pipe("caustic_clear"),
+            trace: pipe("caustic_trace"),
+            resolve: pipe("caustic_resolve"),
+            device,
+            queue,
+            layout,
+            cfg,
+            bufs: None,
+        })
     }
 
     /// Trace one frame. Returns `nx*ny` irradiances, 1 = what a flat surface
@@ -151,7 +187,9 @@ impl GpuCaustic {
                 self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(label),
                     size,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 })
             };
@@ -163,11 +201,26 @@ impl GpuCaustic {
                 label: Some("caustic"),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.cfg.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: fb.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: rb.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: ab.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 4, resource: ob.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.cfg.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: fb.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: rb.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: ab.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: ob.as_entire_binding(),
+                    },
                 ],
             });
             self.bufs = Some((fb, rb, ab, ob, bg, want));
@@ -187,10 +240,15 @@ impl GpuCaustic {
             far: [far.origin[0], far.origin[1], far.cell, 1.0],
             band: [c.box_half, c.sponge, c.blend, 0.0],
         };
-        self.queue.write_buffer(&self.cfg, 0, bytemuck::bytes_of(&g));
+        self.queue
+            .write_buffer(&self.cfg, 0, bytemuck::bytes_of(&g));
         let groups = |n: u32| {
             let w = n.div_ceil(256);
-            if w <= 65535 { (w, 1) } else { (65535, w.div_ceil(65535)) }
+            if w <= 65535 {
+                (w, 1)
+            } else {
+                (65535, w.div_ceil(65535))
+            }
         };
         let (cg, cgy) = groups(nx * ny);
         let (rg, rgy) = groups(lx * c.sub * ly * c.sub);
@@ -206,7 +264,12 @@ impl GpuCaustic {
             pass.dispatch_workgroups(cg, cgy, 1);
         }
         let bytes = 4 * (nx * ny) as u64;
-        let stage = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("caustic stage"), size: bytes, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let stage = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("caustic stage"),
+            size: bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
         enc.copy_buffer_to_buffer(ob, 0, &stage, 0, bytes);
         self.queue.submit([enc.finish()]);
         let slice = stage.slice(..);
@@ -214,9 +277,13 @@ impl GpuCaustic {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("map").expect("map ok");
-        let out: Vec<f32> = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
+        let out: Vec<f32> =
+            bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
         stage.unmap();
         (nx as usize, ny as usize, out)
     }

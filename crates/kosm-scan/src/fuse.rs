@@ -129,7 +129,11 @@ impl FusedGrid {
         normals: &[[f32; 3]],
         pose: &phyz_math::SpatialTransform,
     ) {
-        assert_eq!(normals.len(), frame.width * frame.height, "one normal per pixel");
+        assert_eq!(
+            normals.len(),
+            frame.width * frame.height,
+            "one normal per pixel"
+        );
         self.integrate_impl(frame, Some(normals), pose);
     }
 
@@ -189,7 +193,11 @@ impl FusedGrid {
                                 // planar surface; > 1 on rays steeper than the
                                 // optical axis, < 1 on ones grazing the surface.
                                 let c = (r.x * n[0] as f64 + r.y * n[1] as f64 + n[2] as f64).abs();
-                                if c.is_finite() { c.clamp(0.1, 4.0) } else { 1.0 }
+                                if c.is_finite() {
+                                    c.clamp(0.1, 4.0)
+                                } else {
+                                    1.0
+                                }
                             }
                             None => 1.0,
                         };
@@ -423,8 +431,7 @@ impl FusedGrid {
                     }
                     let here = val(i, j, k) < 0.0;
                     // Edge along +x from sample (i,j,k).
-                    if i + 1 < self.nx && known(i + 1, j, k) && ((val(i + 1, j, k) < 0.0) != here)
-                    {
+                    if i + 1 < self.nx && known(i + 1, j, k) && ((val(i + 1, j, k) < 0.0) != here) {
                         quad(
                             [
                                 cell_id(i, j - 1, k - 1),
@@ -436,8 +443,7 @@ impl FusedGrid {
                         );
                     }
                     // Edge along +y.
-                    if j + 1 < self.ny && known(i, j + 1, k) && ((val(i, j + 1, k) < 0.0) != here)
-                    {
+                    if j + 1 < self.ny && known(i, j + 1, k) && ((val(i, j + 1, k) < 0.0) != here) {
                         quad(
                             [
                                 cell_id(i - 1, j, k - 1),
@@ -449,8 +455,7 @@ impl FusedGrid {
                         );
                     }
                     // Edge along +z.
-                    if k + 1 < self.nz && known(i, j, k + 1) && ((val(i, j, k + 1) < 0.0) != here)
-                    {
+                    if k + 1 < self.nz && known(i, j, k + 1) && ((val(i, j, k + 1) < 0.0) != here) {
                         quad(
                             [
                                 cell_id(i - 1, j - 1, k),
@@ -491,12 +496,17 @@ pub fn depth_normals(frame: &DepthFrame<'_>, step: usize) -> Vec<[f32; 3]> {
     let mut out = vec![[0.0, 0.0, -1.0]; w * h];
     for v in step..h.saturating_sub(step) {
         for u in step..w.saturating_sub(step) {
-            let (Some(px0), Some(px1), Some(py0), Some(py1)) =
-                (point(u - step, v), point(u + step, v), point(u, v - step), point(u, v + step))
-            else {
+            let (Some(px0), Some(px1), Some(py0), Some(py1)) = (
+                point(u - step, v),
+                point(u + step, v),
+                point(u, v - step),
+                point(u, v + step),
+            ) else {
                 continue;
             };
-            let Some(n) = (px1 - px0).cross(py1 - py0).try_normalize() else { continue };
+            let Some(n) = (px1 - px0).cross(py1 - py0).try_normalize() else {
+                continue;
+            };
             // Face the camera: the ray from the origin to the point should
             // run against the normal.
             let n = if n.z > 0.0 { -n } else { n };
@@ -544,11 +554,7 @@ mod tests {
 
     #[test]
     fn fused_floor_matches_analytic() {
-        let mut g = FusedGrid::empty(
-            Vec3::new(-0.6, -0.6, -0.2),
-            Vec3::new(0.6, 0.6, 0.6),
-            0.02,
-        );
+        let mut g = FusedGrid::empty(Vec3::new(-0.6, -0.6, -0.2), Vec3::new(0.6, 0.6, 0.6), 0.02);
         let depth = flat_depth(64, 64, 1.0);
         g.integrate(&frame(&depth), &downward_camera(1.0));
 
@@ -570,11 +576,7 @@ mod tests {
 
     #[test]
     fn unknown_means_no_contact_and_frontiers_exist() {
-        let mut g = FusedGrid::empty(
-            Vec3::new(-2.0, -2.0, -0.2),
-            Vec3::new(2.0, 2.0, 0.6),
-            0.04,
-        );
+        let mut g = FusedGrid::empty(Vec3::new(-2.0, -2.0, -0.2), Vec3::new(2.0, 2.0, 0.6), 0.04);
         let depth = flat_depth(64, 64, 1.0);
         g.integrate(&frame(&depth), &downward_camera(1.0));
 
@@ -620,12 +622,24 @@ mod tests {
         let mut d = vec![0f32; w * h];
         for v in 0..h {
             for u in 0..w {
-                let ray = Vec3::new((u as f64 + 0.5 - 48.0) / fx, (v as f64 + 0.5 - 48.0) / fx, 1.0);
+                let ray = Vec3::new(
+                    (u as f64 + 0.5 - 48.0) / fx,
+                    (v as f64 + 0.5 - 48.0) / fx,
+                    1.0,
+                );
                 let dir = rot.transpose() * ray;
                 d[v * w + u] = (-1.0 / dir.z) as f32; // z-depth to the plane z = 0
             }
         }
-        let f = DepthFrame { width: w, height: h, fx, fy: fx, cx: 48.0, cy: 48.0, depth: &d };
+        let f = DepthFrame {
+            width: w,
+            height: h,
+            fx,
+            fy: fx,
+            cx: 48.0,
+            cy: 48.0,
+            depth: &d,
+        };
         let normals = depth_normals(&f, 2);
         let lo = Vec3::new(-0.5, 0.4, -0.15);
         let hi = Vec3::new(0.5, 1.6, 0.4);
@@ -636,24 +650,29 @@ mod tests {
         let p = Vec3::new(0.0, 1.0, 0.04);
         let pa = a.into_sdf().sample(p).unwrap();
         let pb = b.into_sdf().sample(p).unwrap();
-        assert!(pa > 0.05, "projective should over-read 0.04 by ~√2, got {pa}");
-        assert!((pb - 0.04).abs() < 0.01, "oriented should read ~0.04, got {pb}");
+        assert!(
+            pa > 0.05,
+            "projective should over-read 0.04 by ~√2, got {pa}"
+        );
+        assert!(
+            (pb - 0.04).abs() < 0.01,
+            "oriented should read ~0.04, got {pb}"
+        );
     }
 
     #[test]
     fn extracted_mesh_lies_on_the_floor() {
-        let mut g = FusedGrid::empty(
-            Vec3::new(-0.6, -0.6, -0.2),
-            Vec3::new(0.6, 0.6, 0.6),
-            0.02,
-        );
+        let mut g = FusedGrid::empty(Vec3::new(-0.6, -0.6, -0.2), Vec3::new(0.6, 0.6, 0.6), 0.02);
         let depth = flat_depth(64, 64, 1.0);
         // Two frames so the weight field is non-trivial.
         g.integrate(&frame(&depth), &downward_camera(1.0));
         g.integrate(&frame(&depth), &downward_camera(1.0));
 
         let tris = g.extract_mesh();
-        assert!(!tris.is_empty(), "a floor was observed; a surface must come out");
+        assert!(
+            !tris.is_empty(),
+            "a floor was observed; a surface must come out"
+        );
         for t in &tris {
             for v in t {
                 assert!(

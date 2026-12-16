@@ -38,10 +38,7 @@ fn box_tris(lo: Vec3, hi: Vec3) -> Vec<[Vec3; 3]> {
 /// a 20 cm cube standing on the table a metre off to one side, and the table
 /// itself is in the scan because it always is.
 fn scan_with_a_table() -> Vec<[Vec3; 3]> {
-    let mut tris = box_tris(
-        Vec3::new(-1.5, 0.85, -1.5),
-        Vec3::new(1.5, 0.90, 1.5),
-    );
+    let mut tris = box_tris(Vec3::new(-1.5, 0.85, -1.5), Vec3::new(1.5, 0.90, 1.5));
     tris.extend(box_tris(
         Vec3::new(0.90, 0.90, -0.10),
         Vec3::new(1.10, 1.10, 0.10),
@@ -130,8 +127,16 @@ fn a_scan_of_a_thing_on_a_table_becomes_an_object_standing_at_the_origin() {
     // And the transform that got it there is recorded for the renderer.
     let align = obj.manifest.align.as_ref().expect("align recorded");
     assert_eq!(align.rotate, "y-up-to-z-up");
-    assert!((align.translate[0] - -1.0).abs() < 1e-6, "{:?}", align.translate);
-    assert!((align.translate[2] - -0.9).abs() < 1e-6, "{:?}", align.translate);
+    assert!(
+        (align.translate[0] - -1.0).abs() < 1e-6,
+        "{:?}",
+        align.translate
+    );
+    assert!(
+        (align.translate[2] - -0.9).abs() < 1e-6,
+        "{:?}",
+        align.translate
+    );
 
     // ── the physics ──
     // The table was cropped away, so the volume is the cube's alone.
@@ -143,12 +148,20 @@ fn a_scan_of_a_thing_on_a_table_becomes_an_object_standing_at_the_origin() {
     assert!((p.com[2] - 0.1).abs() < 1e-6, "com {:?}", p.com);
     // A cube is convex, so one piece is exact and the decomposition should
     // not have wasted effort splitting it.
-    assert_eq!(p.pieces, 1, "a convex thing came out in {} pieces", p.pieces);
+    assert_eq!(
+        p.pieces, 1,
+        "a convex thing came out in {} pieces",
+        p.pieces
+    );
     assert!(p.hull_error < 1e-6, "hull error {}", p.hull_error);
     // m/12 (a² + b²) about every axis, for a cube.
     let want = 1.6 / 12.0 * (0.04 + 0.04);
     for i in 0..3 {
-        assert!((p.inertia[i] - want).abs() < 1e-6, "inertia {i} = {}", p.inertia[i]);
+        assert!(
+            (p.inertia[i] - want).abs() < 1e-6,
+            "inertia {i} = {}",
+            p.inertia[i]
+        );
     }
 
     // ── the appearance ──
@@ -170,14 +183,14 @@ fn a_scan_with_no_mass_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let scan = dir.join("scan.stl");
-    stl::write_binary_stl(
-        &scan,
-        &box_tris(Vec3::zeros(), Vec3::new(0.1, 0.1, 0.1)),
-    )
-    .unwrap();
+    stl::write_binary_stl(&scan, &box_tris(Vec3::zeros(), Vec3::new(0.1, 0.1, 0.1))).unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_objbake"))
-        .args([scan.to_str().unwrap(), "--out", dir.join("x").to_str().unwrap()])
+        .args([
+            scan.to_str().unwrap(),
+            "--out",
+            dir.join("x").to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(!out.status.success());

@@ -94,7 +94,13 @@ impl Water {
     /// The sea at `surface_z`, with a shoreward current of `surf` m/s along
     /// `+y` and the cove's own coefficients.
     pub fn sea(surface_z: f64, density: f64, surf: f64) -> Self {
-        Self { surface_z, density, current: Vec3::new(0.0, surf, 0.0), drag_cd: 1.0, spin_damp: 0.25 }
+        Self {
+            surface_z,
+            density,
+            current: Vec3::new(0.0, surf, 0.0),
+            drag_cd: 1.0,
+            spin_damp: 0.25,
+        }
     }
 }
 
@@ -123,8 +129,12 @@ impl Medium for Water {
         let whole = capsule_volume(r, l);
         let up = Vec3::z() * (self.density * volume * GRAVITY);
         let through_water = part.velocity - self.current;
-        let drag = through_water * (-0.5 * self.density * self.drag_cd * area * through_water.norm());
-        Immersion { force: up + drag, submerged: if whole > 0.0 { volume / whole } else { 0.0 } }
+        let drag =
+            through_water * (-0.5 * self.density * self.drag_cd * area * through_water.norm());
+        Immersion {
+            force: up + drag,
+            submerged: if whole > 0.0 { volume / whole } else { 0.0 },
+        }
     }
 
     fn spin_damping(&self) -> f64 {
@@ -152,9 +162,15 @@ pub fn wetted(r: f64, l: f64, depth: f64) -> (f64, f64) {
             (0.0, 0.0)
         } else if d <= r {
             let t = d - r;
-            (PI * d * d * (3.0 * r - d) / 3.0, t * (r * r - t * t).sqrt() + r * r * ((t / r).asin() + PI / 2.0))
+            (
+                PI * d * d * (3.0 * r - d) / 3.0,
+                t * (r * r - t * t).sqrt() + r * r * ((t / r).asin() + PI / 2.0),
+            )
         } else if d <= r + l {
-            (2.0 / 3.0 * PI * r * r * r + PI * r * r * (d - r), PI * r * r / 2.0 + 2.0 * r * (d - r))
+            (
+                2.0 / 3.0 * PI * r * r * r + PI * r * r * (d - r),
+                PI * r * r / 2.0 + 2.0 * r * (d - r),
+            )
         } else {
             let (v, a) = below(r, l, 2.0 * r + l - d);
             (capsule_volume(r, l) - v, PI * r * r + 2.0 * r * l - a)

@@ -171,7 +171,11 @@ impl Blend {
         if fresh {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("settle reference"),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -184,7 +188,9 @@ impl Blend {
             self.bind = None;
             self.bound = None;
         }
-        let Some((tex, _, _)) = &self.reference else { return };
+        let Some((tex, _, _)) = &self.reference else {
+            return;
+        };
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: tex,
@@ -198,7 +204,11 @@ impl Blend {
                 bytes_per_row: Some(4 * w),
                 rows_per_image: Some(h),
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         self.generation += 1;
     }
@@ -221,7 +231,11 @@ impl Blend {
         }
         self.ensure_out(device, size);
         self.ensure_bind(device, raster);
-        queue.write_buffer(&self.knobs, 0, bytemuck::bytes_of(&[blend, 0.0, 0.0, 0.0f32]));
+        queue.write_buffer(
+            &self.knobs,
+            0,
+            bytemuck::bytes_of(&[blend, 0.0, 0.0, 0.0f32]),
+        );
         let (tex, view, _) = self.out.as_ref()?;
         let out = tex.clone();
         let bind = self.bind.as_ref()?;
@@ -259,7 +273,11 @@ impl Blend {
         }
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("settle blend out"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -285,7 +303,9 @@ impl Blend {
         if same && self.bind.is_some() {
             return;
         }
-        let Some((_, reference, _)) = &self.reference else { return };
+        let Some((_, reference, _)) = &self.reference else {
+            return;
+        };
         // The raster target is `Rgba8Unorm` carrying already-sRGB bytes, and it
         // is sampled *as* `Rgba8Unorm`: the mix is in code space, which is
         // where `present` does it.
@@ -298,7 +318,10 @@ impl Blend {
             label: Some("settle blend"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&rv) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&rv),
+                },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(reference),
@@ -331,7 +354,11 @@ mod tests {
         let bytes = vec![value; 4 * size.0 as usize * size.1 as usize];
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test raster"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -352,7 +379,11 @@ mod tests {
                 bytes_per_row: Some(4 * size.0),
                 rows_per_image: Some(size.1),
             },
-            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
         );
         (Arc::new(tex), bytes)
     }
@@ -379,12 +410,17 @@ mod tests {
 
         let mut blend = Blend::new(device);
         assert!(!blend.has_reference());
-        assert!(blend.draw(device, queue, &raster, 0.5).is_none(), "a blend with no reference");
+        assert!(
+            blend.draw(device, queue, &raster, 0.5).is_none(),
+            "a blend with no reference"
+        );
         blend.set_reference(device, queue, &traced, small);
         assert!(blend.has_reference());
 
         for b in [0.0f32, 0.25, 0.5, 1.0] {
-            let out = blend.draw(device, queue, &raster, b).expect("the pass drew");
+            let out = blend
+                .draw(device, queue, &raster, b)
+                .expect("the pass drew");
             let got = crate::frame::read_back(device, queue, &out, size).into_raw();
             let want = super::super::settle::present(&raster_bytes, size, &traced, small, b);
             for (i, (g, w)) in got.iter().zip(want.iter()).enumerate() {

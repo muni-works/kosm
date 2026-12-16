@@ -114,7 +114,10 @@ impl Sea {
         let k2 = std::f64::consts::TAU / self.swell_b[1];
         let p1 = k1 * (x * c1 + y * s1) - self.speed * t;
         let p2 = k2 * (x * c2 + y * s2) + 1.7 - self.speed * t;
-        let (a1, a2) = (self.swell[0] * k1 * p1.cos(), self.swell_b[0] * k2 * p2.cos());
+        let (a1, a2) = (
+            self.swell[0] * k1 * p1.cos(),
+            self.swell_b[0] * k2 * p2.cos(),
+        );
         let dx = a1 * c1 + a2 * c2;
         let dy = a1 * s1 + a2 * s2;
         let n = [-dx, -dy, 1.0];
@@ -176,7 +179,10 @@ mod tests {
             };
             let got = sea.normal(x, y, t);
             for a in 0..3 {
-                assert!((got[a] - want[a]).abs() < 1e-5, "at ({x}, {y}): {got:?} vs {want:?}");
+                assert!(
+                    (got[a] - want[a]).abs() < 1e-5,
+                    "at ({x}, {y}): {got:?} vs {want:?}"
+                );
             }
         }
     }

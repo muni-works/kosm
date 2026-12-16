@@ -167,7 +167,11 @@ pub struct GpuMpm {
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn norm(a: [f32; 3]) -> [f32; 3] {
     let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12);
@@ -184,10 +188,18 @@ impl GpuMpm {
         pollster::block_on(Self::new_async(params, particles, max_subs))
     }
 
-    async fn new_async(params: Params, particles: &Particles, max_subs: u32) -> Result<Self, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    async fn new_async(
+        params: Params,
+        particles: &Particles,
+        max_subs: u32,
+    ) -> Result<Self, String> {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default()
+            })
             .await
             .map_err(|e| format!("no adapter: {e}"))?;
         let limits = adapter.limits();
@@ -201,7 +213,11 @@ impl GpuMpm {
             .map_err(|e| format!("no device: {e}"))?;
         let n = particles.x.len() as u32;
         let nodes = params.n[0] * params.n[1] * params.n[2];
-        let nb = [params.n[0].div_ceil(4), params.n[1].div_ceil(4), params.n[2].div_ceil(4)];
+        let nb = [
+            params.n[0].div_ceil(4),
+            params.n[1].div_ceil(4),
+            params.n[2].div_ceil(4),
+        ];
         let nblocks = nb[0] * nb[1] * nb[2];
         // How many block slots the node arrays get. The water's own footprint,
         // dilated the way the marking kernel dilates it, plus a sixth for the
@@ -216,7 +232,8 @@ impl GpuMpm {
             let mut hi = [0u32; 3];
             for p in &particles.x {
                 for a in 0..3 {
-                    let c = (((p[a] - params.origin[a]) / h).floor().max(0.0) as u32 / 4).min(nb[a] - 1);
+                    let c = (((p[a] - params.origin[a]) / h).floor().max(0.0) as u32 / 4)
+                        .min(nb[a] - 1);
                     lo[a] = lo[a].min(c);
                     hi[a] = hi[a].max(c);
                 }
@@ -250,14 +267,18 @@ impl GpuMpm {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
                 contents: bytes,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
             })
         };
         let empty = |label: &str, size: u64| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             })
         };
@@ -268,7 +289,11 @@ impl GpuMpm {
         let v2 = empty("v2", 16 * n as u64);
         let c2 = empty("c2", 48 * n as u64);
         let react = empty("react", 16 * max_subs as u64);
-        let nb = [params.n[0].div_ceil(4), params.n[1].div_ceil(4), params.n[2].div_ceil(4)];
+        let nb = [
+            params.n[0].div_ceil(4),
+            params.n[1].div_ceil(4),
+            params.n[2].div_ceil(4),
+        ];
         let nblocks = nb[0] * nb[1] * nb[2];
         let gm = empty("gm", 4 * snodes);
         let gmom = empty("gmom", 12 * snodes);
@@ -282,7 +307,9 @@ impl GpuMpm {
         let indirect = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("indirect"),
             size: 32,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let small_stage = device.create_buffer(&wgpu::BufferDescriptor {
@@ -307,48 +334,154 @@ impl GpuMpm {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
-        let rw = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None };
-        let mut entries = vec![entry(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: None })];
+        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty,
+            count: None,
+        };
+        let rw = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: false },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let mut entries = vec![entry(
+            0,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: None,
+            },
+        )];
         for b in 1..19 {
             entries.push(entry(b, rw));
         }
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("mpm"), entries: &entries });
-        let layout1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("indirect"), entries: &[entry(0, rw)] });
-        let bind_indirect = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("indirect"), layout: &layout1, entries: &[wgpu::BindGroupEntry { binding: 0, resource: indirect.as_entire_binding() }] });
-        let make_bind = |xin: &wgpu::Buffer, vin: &wgpu::Buffer, cin: &wgpu::Buffer, xout: &wgpu::Buffer, vout: &wgpu::Buffer, cout: &wgpu::Buffer| {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mpm"),
+            entries: &entries,
+        });
+        let layout1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("indirect"),
+            entries: &[entry(0, rw)],
+        });
+        let bind_indirect = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("indirect"),
+            layout: &layout1,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: indirect.as_entire_binding(),
+            }],
+        });
+        let make_bind = |xin: &wgpu::Buffer,
+                         vin: &wgpu::Buffer,
+                         cin: &wgpu::Buffer,
+                         xout: &wgpu::Buffer,
+                         vout: &wgpu::Buffer,
+                         cout: &wgpu::Buffer| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("mpm"),
                 layout: &layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &params_buf, offset: 0, size: Some(std::num::NonZeroU64::new(std::mem::size_of::<GpuParams>() as u64).unwrap()) }),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &params_buf,
+                            offset: 0,
+                            size: Some(
+                                std::num::NonZeroU64::new(std::mem::size_of::<GpuParams>() as u64)
+                                    .unwrap(),
+                            ),
+                        }),
                     },
-                    wgpu::BindGroupEntry { binding: 1, resource: xin.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: vin.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: cin.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 4, resource: gm.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 5, resource: gmom.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 6, resource: gvel.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 7, resource: gvold.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 8, resource: react.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 9, resource: counts.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 10, resource: offsets.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 11, resource: fill.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 12, resource: perm.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 13, resource: xout.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 14, resource: vout.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 15, resource: cout.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 16, resource: btab.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 17, resource: alist.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 18, resource: nact.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: xin.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: vin.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: cin.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: gm.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: gmom.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: gvel.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: gvold.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: react.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: counts.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: offsets.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: fill.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: perm.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: xout.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: vout.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 15,
+                        resource: cout.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 16,
+                        resource: btab.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 17,
+                        resource: alist.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 18,
+                        resource: nact.as_entire_binding(),
+                    },
                 ],
             })
         };
-        let binds = [make_bind(&x, &v, &c, &x2, &v2, &c2), make_bind(&x2, &v2, &c2, &x, &v, &c)];
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mpm"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let pl_scan = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("mpm blk_scan"), bind_group_layouts: &[Some(&layout), Some(&layout1)], immediate_size: 0 });
+        let binds = [
+            make_bind(&x, &v, &c, &x2, &v2, &c2),
+            make_bind(&x2, &v2, &c2, &x, &v, &c),
+        ];
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mpm"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pl_scan = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mpm blk_scan"),
+            bind_group_layouts: &[Some(&layout), Some(&layout1)],
+            immediate_size: 0,
+        });
         let pipe_with = |name: &str, l: &wgpu::PipelineLayout| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(name),
@@ -416,8 +549,14 @@ impl GpuMpm {
         let inv_h = 1.0 / params.h;
         let mut seen = vec![false; nblocks as usize];
         for p in &particles.x {
-            let idx = |a: f32, o: f32, n: u32| (((a - o) * inv_h) as i32).clamp(0, n as i32 - 1) as u32 / 4;
-            let (bx, by, bz) = (idx(p[0], params.origin[0], params.n[0]), idx(p[1], params.origin[1], params.n[1]), idx(p[2], params.origin[2], params.n[2]));
+            let idx = |a: f32, o: f32, n: u32| {
+                (((a - o) * inv_h) as i32).clamp(0, n as i32 - 1) as u32 / 4
+            };
+            let (bx, by, bz) = (
+                idx(p[0], params.origin[0], params.n[0]),
+                idx(p[1], params.origin[1], params.n[1]),
+                idx(p[2], params.origin[2], params.n[2]),
+            );
             seen[(((bz * nb[1]) + by) * nb[0] + bx) as usize] = true;
         }
         let mut n = 0u32;
@@ -429,10 +568,17 @@ impl GpuMpm {
                         for dy in -1i32..=1 {
                             for dx in -1i32..=1 {
                                 let (a, b, c) = (bx as i32 + dx, by as i32 + dy, bz as i32 + dz);
-                                if a < 0 || b < 0 || c < 0 || a >= nb[0] as i32 || b >= nb[1] as i32 || c >= nb[2] as i32 {
+                                if a < 0
+                                    || b < 0
+                                    || c < 0
+                                    || a >= nb[0] as i32
+                                    || b >= nb[1] as i32
+                                    || c >= nb[2] as i32
+                                {
                                     continue;
                                 }
-                                any |= seen[((c as u32 * nb[1] + b as u32) * nb[0] + a as u32) as usize];
+                                any |= seen
+                                    [((c as u32 * nb[1] + b as u32) * nb[0] + a as u32) as usize];
                             }
                         }
                     }
@@ -440,7 +586,10 @@ impl GpuMpm {
                 }
             }
         }
-        let budget = std::env::var("KOSM_MAX_BLOCKS").ok().and_then(|v| v.parse().ok()).unwrap_or(n + n / 6 + 1024);
+        let budget = std::env::var("KOSM_MAX_BLOCKS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(n + n / 6 + 1024);
         budget.min(nblocks).max(1)
     }
 
@@ -487,7 +636,12 @@ impl GpuMpm {
             lo: [self.region.0[0], self.region.0[1], 0.0, e],
             hi: [self.region.1, 0.0, 0.0, self.damp],
             misc: [slot, self.nb[0], self.nb[1], self.nb[2]],
-            xmax: [o[0] + (n[0] - 1) as f32 * h - e, o[1] + (n[1] - 1) as f32 * h - e, o[2] + (n[2] - 1) as f32 * h - e, p.j_relax],
+            xmax: [
+                o[0] + (n[0] - 1) as f32 * h - e,
+                o[1] + (n[1] - 1) as f32 * h - e,
+                o[2] + (n[2] - 1) as f32 * h - e,
+                p.j_relax,
+            ],
             b_centre: v4(body.centre, 0.0),
             b_a: v4(a, 0.0),
             b_b: v4(b, 0.0),
@@ -495,13 +649,22 @@ impl GpuMpm {
             b_vel: v4(body.vel, 0.0),
             semi: v4(body.semi, self.sponge),
             misc2: [self.max_slots, self.bb0[0], self.bb0[1], self.bb0[2]],
-            bdim: [self.bbn[0], self.bbn[1], self.bbn[2], self.bbn[0] * self.bbn[1] * self.bbn[2]],
+            bdim: [
+                self.bbn[0],
+                self.bbn[1],
+                self.bbn[2],
+                self.bbn[0] * self.bbn[1] * self.bbn[2],
+            ],
         }
     }
 
     fn groups(count: u32) -> (u32, u32) {
         let g = count.div_ceil(WG);
-        if g <= 65535 { (g, 1) } else { (65535, g.div_ceil(65535)) }
+        if g <= 65535 {
+            (g, 1)
+        } else {
+            (65535, g.div_ceil(65535))
+        }
     }
 
     /// Run `subs` substeps against a fixed body pose. Returns one reaction
@@ -512,10 +675,12 @@ impl GpuMpm {
         for s in 0..subs {
             let p = self.gpu_params(body, s);
             let off = (s as u64 * PARAMS_STRIDE) as usize;
-            raw[off..off + std::mem::size_of::<GpuParams>()].copy_from_slice(bytemuck::bytes_of(&p));
+            raw[off..off + std::mem::size_of::<GpuParams>()]
+                .copy_from_slice(bytemuck::bytes_of(&p));
         }
         self.queue.write_buffer(&self.params_buf, 0, &raw);
-        self.queue.write_buffer(&self.react, 0, &vec![0u8; 16 * subs as usize]);
+        self.queue
+            .write_buffer(&self.react, 0, &vec![0u8; 16 * subs as usize]);
         self.queue.write_buffer(&self.nact, 0, &[0u8; 16]);
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
@@ -575,7 +740,11 @@ impl GpuMpm {
         self.time += subs as f64 * self.params.dt as f64;
         (0..subs as usize)
             .map(|s| Reaction {
-                impulse: [words[4 * s] as f64 / 16384.0, words[4 * s + 1] as f64 / 16384.0, words[4 * s + 2] as f64 / 16384.0],
+                impulse: [
+                    words[4 * s] as f64 / 16384.0,
+                    words[4 * s + 1] as f64 / 16384.0,
+                    words[4 * s + 2] as f64 / 16384.0,
+                ],
                 interior_mass: words[4 * s + 3] as f64 / 65536.0,
             })
             .collect()
@@ -587,15 +756,24 @@ impl GpuMpm {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("map").expect("map ok");
-        let out: Vec<i32> = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
+        let out: Vec<i32> =
+            bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
         stage.unmap();
         out
     }
 
     fn read_f32(&self, src: &wgpu::Buffer, bytes: u64) -> Vec<f32> {
-        let stage = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("stage"), size: bytes, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let stage = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("stage"),
+            size: bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(src, 0, &stage, 0, bytes);
         self.queue.submit([enc.finish()]);
@@ -604,9 +782,13 @@ impl GpuMpm {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("map").expect("map ok");
-        let out: Vec<f32> = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
+        let out: Vec<f32> =
+            bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
         stage.unmap();
         out
     }
@@ -617,7 +799,10 @@ impl GpuMpm {
         let (x, v, _) = &self.bufs[self.cur];
         let x = self.read_f32(x, 16 * self.n as u64);
         let v = self.read_f32(v, 16 * self.n as u64);
-        (bytemuck::cast_slice(&x).to_vec(), bytemuck::cast_slice(&v).to_vec())
+        (
+            bytemuck::cast_slice(&x).to_vec(),
+            bytemuck::cast_slice(&v).to_vec(),
+        )
     }
 
     /// Active blocks after the last submitted substep, and the nodes they hold.
@@ -642,16 +827,20 @@ impl GpuMpm {
                         continue;
                     }
                     for l in 0..64u32 {
-                        let (i, j, k) = (4 * bx + (l & 3), 4 * by + ((l >> 2) & 3), 4 * bz + ((l >> 4) & 3));
+                        let (i, j, k) = (
+                            4 * bx + (l & 3),
+                            4 * by + ((l >> 2) & 3),
+                            4 * bz + ((l >> 4) & 3),
+                        );
                         if i >= nx || j >= ny || k >= nz {
                             continue;
                         }
-                        out[(((k * ny) + j) * nx + i) as usize] = g[(4 * (slot * 64 + l) + 3) as usize];
+                        out[(((k * ny) + j) * nx + i) as usize] =
+                            g[(4 * (slot * 64 + l) + 3) as usize];
                     }
                 }
             }
         }
         out
     }
-
 }

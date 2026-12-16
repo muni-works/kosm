@@ -85,7 +85,12 @@ fn box_mesh(hx: f64, hy: f64, hz: f64) -> Mesh {
 
 /// A 20 × 20 m ground quad at `z = 0`, facing up.
 fn floor_mesh() -> Mesh {
-    let p = [[-10.0, -10.0, 0.0], [10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [-10.0, 10.0, 0.0]];
+    let p = [
+        [-10.0, -10.0, 0.0],
+        [10.0, -10.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [-10.0, 10.0, 0.0],
+    ];
     let n = [[0.0, 0.0, 1.0]; 4];
     Mesh::from_m(&p, &n, &[0, 1, 2, 0, 2, 3])
 }
@@ -104,7 +109,10 @@ fn scene(with_box: bool) -> Scene {
     let white = s.push_material(rgb_material([0.8, 0.8, 0.8], 1.0, 0.0));
 
     let mut floor = floor_mesh();
-    floor.instances.push(Instance { material: white, ..Default::default() });
+    floor.instances.push(Instance {
+        material: white,
+        ..Default::default()
+    });
     s.push_mesh(floor);
 
     if with_box {
@@ -167,7 +175,9 @@ fn patch(img: &image::RgbaImage, cx: u32, cy: u32, half: u32) -> f64 {
 /// beside it, and the two must agree once the box is taken away.
 #[test]
 fn the_shadow_map_darkens_the_floor_under_a_box() {
-    let Some(ctx) = ctx_or_skip("the_shadow_map_darkens_the_floor_under_a_box") else { return };
+    let Some(ctx) = ctx_or_skip("the_shadow_map_darkens_the_floor_under_a_box") else {
+        return;
+    };
     let size = (256u32, 256u32);
     let lit = draw(ctx, &scene(false), &overhead(size));
     let shadowed = draw(ctx, &scene(true), &overhead(size));
@@ -179,8 +189,14 @@ fn the_shadow_map_darkens_the_floor_under_a_box() {
     // which is 50 px — clear of the box itself, which is the whole reason the
     // sun is not overhead.
     let (cx, cy) = (size.0 / 2, size.1 / 2);
-    let open = (patch(&lit, cx + 100, cy, 8), patch(&shadowed, cx + 100, cy, 8));
-    let under = (patch(&lit, cx - 50, cy, 6), patch(&shadowed, cx - 50, cy, 6));
+    let open = (
+        patch(&lit, cx + 100, cy, 8),
+        patch(&shadowed, cx + 100, cy, 8),
+    );
+    let under = (
+        patch(&lit, cx - 50, cy, 6),
+        patch(&shadowed, cx - 50, cy, 6),
+    );
 
     eprintln!(
         "shadow: open {:.3} → {:.3}, under the box {:.3} → {:.3}",
@@ -198,7 +214,10 @@ fn the_shadow_map_darkens_the_floor_under_a_box() {
         under.1,
         under.0
     );
-    assert!(under.1 > 0.0, "a shadow is not black — the sky still reaches it");
+    assert!(
+        under.1 > 0.0,
+        "a shadow is not black — the sky still reaches it"
+    );
 }
 
 /// **The furnace.** A uniform sky of radiance `L` and a Lambert surface of
@@ -212,7 +231,9 @@ fn the_shadow_map_darkens_the_floor_under_a_box() {
 /// `Film::to_srgb8`.
 #[test]
 fn the_furnace_reflects_the_albedo_it_is_given() {
-    let Some(ctx) = ctx_or_skip("the_furnace_reflects_the_albedo_it_is_given") else { return };
+    let Some(ctx) = ctx_or_skip("the_furnace_reflects_the_albedo_it_is_given") else {
+        return;
+    };
     let l = 0.6f32;
     let albedo = 0.5f32;
     let probes = uniform_probes([-12.0, -12.0, -1.0], 4.0, [7, 7, 4], l);
@@ -222,7 +243,10 @@ fn the_furnace_reflects_the_albedo_it_is_given() {
     s.bounds = ([-11.0, -11.0, -0.5], [11.0, 11.0, 1.0]);
     let m = s.push_material(rgb_material([albedo; 3], 1.0, 0.0));
     let mut floor = floor_mesh();
-    floor.instances.push(Instance { material: m, ..Default::default() });
+    floor.instances.push(Instance {
+        material: m,
+        ..Default::default()
+    });
     s.push_mesh(floor);
 
     let mut f = overhead((128, 128));
@@ -233,7 +257,11 @@ fn the_furnace_reflects_the_albedo_it_is_given() {
     let want = {
         let x = albedo * l;
         let t = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
-        if t <= 0.0031308 { 12.92 * t } else { 1.055 * t.powf(1.0 / 2.4) - 0.055 }
+        if t <= 0.0031308 {
+            12.92 * t
+        } else {
+            1.055 * t.powf(1.0 / 2.4) - 0.055
+        }
     } as f64;
     let got = patch(&img, 64, 64, 20);
     eprintln!("furnace: {got:.4} against the closed form {want:.4}");
@@ -247,7 +275,9 @@ fn the_furnace_reflects_the_albedo_it_is_given() {
 /// nowhere else — the two-dot-product test the fragment shader does.
 #[test]
 fn a_caustic_quad_brightens_only_its_own_rectangle() {
-    let Some(ctx) = ctx_or_skip("a_caustic_quad_brightens_only_its_own_rectangle") else { return };
+    let Some(ctx) = ctx_or_skip("a_caustic_quad_brightens_only_its_own_rectangle") else {
+        return;
+    };
     let mut s = scene(false);
     s.caustics.push({
         let mut q = CausticQuad::empty((32, 32));
@@ -268,7 +298,10 @@ fn a_caustic_quad_brightens_only_its_own_rectangle() {
         "caustic: inside {:.3} → {:.3}, outside {:.3} → {:.3}",
         inside.0, inside.1, outside.0, outside.1
     );
-    assert!(inside.1 > inside.0 + 0.05, "the caustic did not land on its rectangle");
+    assert!(
+        inside.1 > inside.0 + 0.05,
+        "the caustic did not land on its rectangle"
+    );
     assert!(
         (outside.1 - outside.0).abs() < 0.01,
         "the caustic leaked off its rectangle"
@@ -287,7 +320,9 @@ fn a_caustic_quad_brightens_only_its_own_rectangle() {
 /// level's sky; the *ordering* is a fact about the transport.
 #[test]
 fn the_sea_is_bluer_than_the_sand_under_it() {
-    let Some(ctx) = ctx_or_skip("the_sea_is_bluer_than_the_sand_under_it") else { return };
+    let Some(ctx) = ctx_or_skip("the_sea_is_bluer_than_the_sand_under_it") else {
+        return;
+    };
     let build = |as_water: bool| {
         let probes = uniform_probes([-30.0, -60.0, -8.0], 10.0, [7, 7, 3], 0.4);
         let (mut s, by_name) = Scene::new(Sun::from_rgb([0.0, -0.4, 0.9], [3.0; 3], 0.01), probes);
@@ -302,7 +337,12 @@ fn the_sea_is_bluer_than_the_sand_under_it() {
         let kind = if as_water { Kind::Sea } else { Kind::Solid };
         let mat = if as_water { water } else { sand };
         mesh.instances.push(
-            Instance { material: mat, ..Default::default() }.with_kind(kind).casting(false),
+            Instance {
+                material: mat,
+                ..Default::default()
+            }
+            .with_kind(kind)
+            .casting(false),
         );
         s.push_mesh(mesh);
         if as_water {
@@ -326,7 +366,9 @@ fn the_sea_is_bluer_than_the_sand_under_it() {
     };
     let (db, dg, dp) = blueness(&dry);
     let (wb, wg, wp) = blueness(&wet);
-    eprintln!("sea: sand {dp:?} (b−r {db:+.0}, g−r {dg:+.0}); water {wp:?} (b−r {wb:+.0}, g−r {wg:+.0})");
+    eprintln!(
+        "sea: sand {dp:?} (b−r {db:+.0}, g−r {dg:+.0}); water {wp:?} (b−r {wb:+.0}, g−r {wg:+.0})"
+    );
     assert!(
         wb > db + 8.0 && wg > dg + 8.0,
         "the sea is no cooler than the sand under it: {wp:?} against {dp:?}"
@@ -342,7 +384,11 @@ fn sphere_mesh(c: [f64; 3], r: f64, segments: usize, rings: usize) -> Mesh {
         let theta = std::f64::consts::PI * j as f64 / rings as f64;
         for i in 0..=segments {
             let phi = std::f64::consts::TAU * i as f64 / segments as f64;
-            let n = [theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()];
+            let n = [
+                theta.sin() * phi.cos(),
+                theta.sin() * phi.sin(),
+                theta.cos(),
+            ];
             nrm.push(n);
             pos.push([c[0] + n[0] * r, c[1] + n[1] * r, c[2] + n[2] * r]);
         }
@@ -407,7 +453,9 @@ fn slab(lo: [f64; 3], hi: [f64; 3]) -> Mesh {
 ///   the two agree.
 #[test]
 fn the_datasheet_ball_agrees_on_both_tiers() {
-    let Some(ctx) = ctx_or_skip("the_datasheet_ball_agrees_on_both_tiers") else { return };
+    let Some(ctx) = ctx_or_skip("the_datasheet_ball_agrees_on_both_tiers") else {
+        return;
+    };
     use kosm::lens::Lens as _;
     use kosm::material::{BALL_RADIUS, Ball, ball_world};
 
@@ -440,19 +488,33 @@ fn the_datasheet_ball_agrees_on_both_tiers() {
         ("N-BK7", 0.40),
     ] {
         let material = kosm::material::named(name).unwrap_or_else(|| panic!("{name} is a name"));
-        let reference = Ball { material: material.clone(), width: size.0, height: size.1, spp: 64 }
-            .see(&world);
+        let reference = Ball {
+            material: material.clone(),
+            width: size.0,
+            height: size.1,
+            spp: 64,
+        }
+        .see(&world);
 
-        let (mut s, by_name) = Scene::new(Sun::from_rgb([0.0, 0.0, 1.0], [0.0; 3], 0.01), probes.clone());
+        let (mut s, by_name) = Scene::new(
+            Sun::from_rgb([0.0, 0.0, 1.0], [0.0; 3], 0.01),
+            probes.clone(),
+        );
         s.bounds = ([-0.16, -0.16, -0.03], [0.16, 0.16, 0.09]);
         let subject = by_name[name];
         // `Ball`'s plate, as its own `Pbr::plastic` states it
         let plate = s.push_material(rgb_material([0.30, 0.30, 0.31], 0.55, 0.0));
         let mut p = slab([-0.15, -0.15, -0.02], [0.15, 0.15, 0.0]);
-        p.instances.push(Instance { material: plate, ..Default::default() });
+        p.instances.push(Instance {
+            material: plate,
+            ..Default::default()
+        });
         s.push_mesh(p);
         let mut b = sphere_mesh([0.0, 0.0, BALL_RADIUS], BALL_RADIUS, 96, 48);
-        b.instances.push(Instance { material: subject, ..Default::default() });
+        b.instances.push(Instance {
+            material: subject,
+            ..Default::default()
+        });
         s.push_mesh(b);
 
         let mut f = Frame::new(cam, size);
@@ -485,5 +547,9 @@ fn the_datasheet_ball_agrees_on_both_tiers() {
             worst.push(format!("{name}: {mad:.4} over {tol:.2}"));
         }
     }
-    assert!(worst.is_empty(), "the two tiers disagree about {}", worst.join(", "));
+    assert!(
+        worst.is_empty(),
+        "the two tiers disagree about {}",
+        worst.join(", ")
+    );
 }

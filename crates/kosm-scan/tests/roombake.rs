@@ -17,7 +17,11 @@ const SCALE: f64 = 2.5;
 
 /// Map→camera rotation for a camera at `yaw` about z, pitched `pitch` down.
 fn camera_rot(yaw: f64, pitch: f64) -> Mat3 {
-    let fwd = Vec3::new(yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), -pitch.sin());
+    let fwd = Vec3::new(
+        yaw.cos() * pitch.cos(),
+        yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+    );
     let right = fwd.cross(Vec3::new(0.0, 0.0, 1.0)).normalize();
     let down = fwd.cross(right).normalize();
     Mat3::new(
@@ -32,9 +36,17 @@ fn render(rot: Mat3, pos: Vec3, mover: Option<Vec3>) -> Vec<f32> {
     let mut out = vec![0f32; W * H];
     for v in 0..H {
         for u in 0..W {
-            let ray = Vec3::new((u as f64 + 0.5 - W as f64 / 2.0) / FX, (v as f64 + 0.5 - H as f64 / 2.0) / FX, 1.0);
+            let ray = Vec3::new(
+                (u as f64 + 0.5 - W as f64 / 2.0) / FX,
+                (v as f64 + 0.5 - H as f64 / 2.0) / FX,
+                1.0,
+            );
             let dir = cam_to_map * ray;
-            let mut t = if dir.z < -1e-6 { -pos.z / dir.z } else { f64::INFINITY };
+            let mut t = if dir.z < -1e-6 {
+                -pos.z / dir.z
+            } else {
+                f64::INFINITY
+            };
             if let Some(c) = mover {
                 let oc = pos - c;
                 let b = oc.dot(dir);
@@ -75,9 +87,24 @@ fn write_derived(dir: &Path) {
         let t = rot_c * (o - pos_c) * (1.0 / SCALE);
         for r in 0..3 {
             let row = rot.row(r);
-            extri.extend_from_slice(&[row.x as f32, row.y as f32, row.z as f32, [t.x, t.y, t.z][r] as f32]);
+            extri.extend_from_slice(&[
+                row.x as f32,
+                row.y as f32,
+                row.z as f32,
+                [t.x, t.y, t.z][r] as f32,
+            ]);
         }
-        intri.extend_from_slice(&[FX as f32, 0.0, W as f32 / 2.0, 0.0, FX as f32, H as f32 / 2.0, 0.0, 0.0, 1.0]);
+        intri.extend_from_slice(&[
+            FX as f32,
+            0.0,
+            W as f32 / 2.0,
+            0.0,
+            FX as f32,
+            H as f32 / 2.0,
+            0.0,
+            0.0,
+            1.0,
+        ]);
         depth.extend(d.iter().map(|z| z / SCALE as f32));
         n += 1;
     }
@@ -88,10 +115,19 @@ fn write_derived(dir: &Path) {
     write_npy_f32(
         &dir.join("floor.npy"),
         &[4],
-        &[floor.normal.x as f32, floor.normal.y as f32, floor.normal.z as f32, floor.d as f32],
+        &[
+            floor.normal.x as f32,
+            floor.normal.y as f32,
+            floor.normal.z as f32,
+            floor.d as f32,
+        ],
     )
     .unwrap();
-    std::fs::write(dir.join("report.json"), format!("{{\"scale_m_per_unit\": {SCALE}}}")).unwrap();
+    std::fs::write(
+        dir.join("report.json"),
+        format!("{{\"scale_m_per_unit\": {SCALE}}}"),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -123,7 +159,10 @@ fn derived_directory_to_standable_map() {
     let yaw = 3.0 * std::f64::consts::TAU / 16.0;
     let mover = Vec3::new(1.2 * yaw.cos(), 1.2 * yaw.sin(), 0.5);
     let at_mover = sdf.sample(mover).unwrap();
-    assert!(at_mover > 0.04, "the one-view ball should be voted away, sdf {at_mover}");
+    assert!(
+        at_mover > 0.04,
+        "the one-view ball should be voted away, sdf {at_mover}"
+    );
 
     // The mesh sits on the floor.
     let tris = kosm_scan::stl::read_binary_stl(&map.mesh_path().unwrap()).unwrap();

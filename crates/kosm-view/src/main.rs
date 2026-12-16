@@ -28,7 +28,12 @@ fn main() -> anyhow::Result<()> {
     {
         use kosm_view::ride;
         let args: Vec<String> = std::env::args().collect();
-        let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+        let after = |flag: &str| {
+            args.iter()
+                .position(|a| a == flag)
+                .and_then(|i| args.get(i + 1))
+                .cloned()
+        };
         let source = if let Some(i) = args.iter().position(|a| a == "--ride") {
             let Some(path) = args.get(i + 1) else {
                 eprintln!("--ride wants a path to a ride.json");
@@ -42,7 +47,10 @@ fn main() -> anyhow::Result<()> {
                     std::env::current_dir().unwrap_or_else(|_| ".".into()),
                 ),
                 None => (
-                    vec![format!("{IPSE}/target/release/examples/k1_skatepark_ride"), "--stream".into()],
+                    vec![
+                        format!("{IPSE}/target/release/examples/k1_skatepark_ride"),
+                        "--stream".into(),
+                    ],
                     std::path::PathBuf::from(IPSE),
                 ),
             };

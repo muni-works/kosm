@@ -49,7 +49,9 @@ fn fresh_stamp() -> u64 {
 fn xavier(out: &mut Vec<f64>, rows: usize, cols: usize, seed: u64) {
     let mut state = seed;
     let mut next = || {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (state >> 11) as f64 / (1u64 << 53) as f64
     };
     let scale = (2.0 / (cols as f64 + rows as f64)).sqrt();
@@ -72,7 +74,11 @@ impl Mlp {
         flat.resize(flat.len() + hidden, 0.0);
         xavier(&mut flat, output, hidden, seed ^ 0x33);
         flat.resize(flat.len() + output, 0.0);
-        Self { flat, dims: (input, hidden, output), stamp: fresh_stamp() }
+        Self {
+            flat,
+            dims: (input, hidden, output),
+            stamp: fresh_stamp(),
+        }
     }
 
     /// A copy with the same weights. Kept for callers from when `forward`
@@ -114,7 +120,14 @@ impl Mlp {
     /// order, and their shapes (`[out, in]` for weights, `[out]` for biases).
     pub(crate) fn blocks(dims: (usize, usize, usize)) -> [(std::ops::Range<usize>, Vec<usize>); 6] {
         let (i, h, o) = dims;
-        let shapes = [vec![h, i], vec![h], vec![h, h], vec![h], vec![o, h], vec![o]];
+        let shapes = [
+            vec![h, i],
+            vec![h],
+            vec![h, h],
+            vec![h],
+            vec![o, h],
+            vec![o],
+        ];
         let mut at = 0;
         shapes.map(|s| {
             let n: usize = s.iter().product();
@@ -185,21 +198,49 @@ impl MlpVars {
 }
 
 /// `act(x · Wᵀ + b)` over a `[rows, in]` batch: `W` is `[out, in]`.
-fn linear(g: &mut TensorGraph, x: TensorId, w: TensorId, b: TensorId, rows: usize, din: usize, dout: usize, tanh: bool) -> TensorId {
+fn linear(
+    g: &mut TensorGraph,
+    x: TensorId,
+    w: TensorId,
+    b: TensorId,
+    rows: usize,
+    din: usize,
+    dout: usize,
+    tanh: bool,
+) -> TensorId {
     let z = g
-        .comp(&[rows, dout], &[din], vec![pick(x, 3, &[Some(0), Some(2)]), pick(w, 3, &[Some(1), Some(2)])], Some(Monoid::sum()), |v| {
-            vec![v[0] * v[1]]
-        })
+        .comp(
+            &[rows, dout],
+            &[din],
+            vec![
+                pick(x, 3, &[Some(0), Some(2)]),
+                pick(w, 3, &[Some(1), Some(2)]),
+            ],
+            Some(Monoid::sum()),
+            |v| vec![v[0] * v[1]],
+        )
         .expect("linear: matmul");
-    g.comp(&[rows, dout], &[] as &[usize], vec![id(z, 2, 2), pick(b, 2, &[Some(1)])], None, |v| {
-        let s = v[0] + v[1];
-        vec![if tanh { s.tanh() } else { s }]
-    })
+    g.comp(
+        &[rows, dout],
+        &[] as &[usize],
+        vec![id(z, 2, 2), pick(b, 2, &[Some(1)])],
+        None,
+        |v| {
+            let s = v[0] + v[1];
+            vec![if tanh { s.tanh() } else { s }]
+        },
+    )
     .expect("linear: bias")
 }
 
 /// The MLP over a `[rows, in]` input: `[rows, out]`.
-pub(crate) fn mlp(g: &mut TensorGraph, x: TensorId, p: MlpVars, rows: usize, dims: (usize, usize, usize)) -> TensorId {
+pub(crate) fn mlp(
+    g: &mut TensorGraph,
+    x: TensorId,
+    p: MlpVars,
+    rows: usize,
+    dims: (usize, usize, usize),
+) -> TensorId {
     let (i, h, o) = dims;
     let [w1, b1, w2, b2, w3, b3] = p.0;
     let a1 = linear(g, x, w1, b1, rows, i, h, true);
@@ -209,7 +250,10 @@ pub(crate) fn mlp(g: &mut TensorGraph, x: TensorId, p: MlpVars, rows: usize, dim
 
 /// The forward graph: inputs `x [rows, in]` then the six parameters;
 /// output `y [rows, out]`.
-pub(crate) fn forward_graph(dims: (usize, usize, usize), rows: usize) -> (TensorGraph, Vec<TensorId>) {
+pub(crate) fn forward_graph(
+    dims: (usize, usize, usize),
+    rows: usize,
+) -> (TensorGraph, Vec<TensorId>) {
     let mut g = TensorGraph::new();
     let x = g.input(&[rows, dims.0]);
     let p = MlpVars::inputs(&mut g, dims);
@@ -219,7 +263,10 @@ pub(crate) fn forward_graph(dims: (usize, usize, usize), rows: usize) -> (Tensor
 
 /// Zero inputs of the right lengths for a fresh [`Program::compile`].
 pub(crate) fn zero_inputs(g: &TensorGraph) -> Vec<Vec<f32>> {
-    kosm::ir::input_lens(g).into_iter().map(|n| vec![0.0; n]).collect()
+    kosm::ir::input_lens(g)
+        .into_iter()
+        .map(|n| vec![0.0; n])
+        .collect()
 }
 
 /// Compile with every input zero; the caller writes the real ones.
@@ -263,14 +310,15 @@ mod tests {
         let (i, h, o) = net.dims;
         let b = Mlp::blocks(net.dims);
         let f = &net.flat;
-        let layer = |x: &[f64], w: &[f64], bias: &[f64], din: usize, dout: usize, t: bool| -> Vec<f64> {
-            (0..dout)
-                .map(|r| {
-                    let s = bias[r] + (0..din).map(|c| w[r * din + c] * x[c]).sum::<f64>();
-                    if t { s.tanh() } else { s }
-                })
-                .collect()
-        };
+        let layer =
+            |x: &[f64], w: &[f64], bias: &[f64], din: usize, dout: usize, t: bool| -> Vec<f64> {
+                (0..dout)
+                    .map(|r| {
+                        let s = bias[r] + (0..din).map(|c| w[r * din + c] * x[c]).sum::<f64>();
+                        if t { s.tanh() } else { s }
+                    })
+                    .collect()
+            };
         let a1 = layer(x, &f[b[0].0.clone()], &f[b[1].0.clone()], i, h, true);
         let a2 = layer(&a1, &f[b[2].0.clone()], &f[b[3].0.clone()], h, h, true);
         layer(&a2, &f[b[4].0.clone()], &f[b[5].0.clone()], h, o, false)
@@ -281,7 +329,11 @@ mod tests {
     /// commit that had it): `Mlp::new(3, 4, 2, 7)`.
     #[test]
     fn init_matches_tang_train_bit_for_bit() {
-        let got: Vec<u64> = Mlp::new(3, 4, 2, 7).to_flat().iter().map(|v| v.to_bits()).collect();
+        let got: Vec<u64> = Mlp::new(3, 4, 2, 7)
+            .to_flat()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
         assert_eq!(got, GOLDEN_3_4_2_SEED7.to_vec());
     }
 
@@ -325,7 +377,9 @@ mod tests {
         let net = Mlp::new(4, 6, 3, 2);
         let rows = 5;
         let (g, outs) = forward_graph(net.dims, rows);
-        let x: Vec<f64> = (0..rows * 4).map(|k| ((k * 7) % 11) as f64 * 0.2 - 1.0).collect();
+        let x: Vec<f64> = (0..rows * 4)
+            .map(|k| ((k * 7) % 11) as f64 * 0.2 - 1.0)
+            .collect();
         let mut inputs = vec![x.clone()];
         for (r, _) in Mlp::blocks(net.dims) {
             inputs.push(net.flat[r].to_vec());
@@ -357,17 +411,51 @@ mod tests {
     }
 
     const GOLDEN_3_4_2_SEED7: [u64; 46] = [
-        0x3fdbafef0b441bff, 0x3fe2a4124a3e5342, 0x3fb26256b4684fe5, 0x3fe2e7fd1a70e757,
-        0x3fe93571aeafe66d, 0x3feab3ef457bfb56, 0x3feb1446a9d5a1d2, 0xbfe1e836ff75d3d4,
-        0x3fdb05601f96df9e, 0x3fe192c88018b63b, 0x3fc8c1c430dfa80a, 0xbfbaf5d5c076d342,
-        0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-        0x3fbcdb6491ca48f0, 0xbfc40dfd2654ad06, 0xbfcd64ea848b7edb, 0xbfd78a1063b2e1c4,
-        0xbfa574a4aab8d788, 0xbfc373051266fc92, 0x3fbdd5c3a42a447a, 0xbfe5a0838ef94973,
-        0x3fe7f9d6ce19809d, 0xbf9d20f01e7589bc, 0xbfbc1fdf57f95cc1, 0x3fe2f6372064a1a8,
-        0x3fc340c259873881, 0xbfdd5d2d3840d25f, 0x3fa821147c7e9c8d, 0x3f90b07ee57727d4,
-        0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-        0xbfe0f3926dff5318, 0xbfd463a4e240bff9, 0xbfd5eed3fe508dbc, 0x3f80e59929548eee,
-        0xbff64af3a811d8d7, 0x3fb15461fdc9a88b, 0xbfed857e42c3b7f5, 0x3ff0e3dac0d55091,
-        0x0000000000000000, 0x0000000000000000,
+        0x3fdbafef0b441bff,
+        0x3fe2a4124a3e5342,
+        0x3fb26256b4684fe5,
+        0x3fe2e7fd1a70e757,
+        0x3fe93571aeafe66d,
+        0x3feab3ef457bfb56,
+        0x3feb1446a9d5a1d2,
+        0xbfe1e836ff75d3d4,
+        0x3fdb05601f96df9e,
+        0x3fe192c88018b63b,
+        0x3fc8c1c430dfa80a,
+        0xbfbaf5d5c076d342,
+        0x0000000000000000,
+        0x0000000000000000,
+        0x0000000000000000,
+        0x0000000000000000,
+        0x3fbcdb6491ca48f0,
+        0xbfc40dfd2654ad06,
+        0xbfcd64ea848b7edb,
+        0xbfd78a1063b2e1c4,
+        0xbfa574a4aab8d788,
+        0xbfc373051266fc92,
+        0x3fbdd5c3a42a447a,
+        0xbfe5a0838ef94973,
+        0x3fe7f9d6ce19809d,
+        0xbf9d20f01e7589bc,
+        0xbfbc1fdf57f95cc1,
+        0x3fe2f6372064a1a8,
+        0x3fc340c259873881,
+        0xbfdd5d2d3840d25f,
+        0x3fa821147c7e9c8d,
+        0x3f90b07ee57727d4,
+        0x0000000000000000,
+        0x0000000000000000,
+        0x0000000000000000,
+        0x0000000000000000,
+        0xbfe0f3926dff5318,
+        0xbfd463a4e240bff9,
+        0xbfd5eed3fe508dbc,
+        0x3f80e59929548eee,
+        0xbff64af3a811d8d7,
+        0x3fb15461fdc9a88b,
+        0xbfed857e42c3b7f5,
+        0x3ff0e3dac0d55091,
+        0x0000000000000000,
+        0x0000000000000000,
     ];
 }

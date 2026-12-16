@@ -43,11 +43,7 @@ pub fn caustic(surface: &Surface, cell: f64) -> Caustic {
     caustic_for_geometry(surface, PoolGeometry::reference(), cell)
 }
 
-pub fn caustic_for_geometry(
-    surface: &Surface,
-    geometry: PoolGeometry,
-    cell: f64,
-) -> Caustic {
+pub fn caustic_for_geometry(surface: &Surface, geometry: PoolGeometry, cell: f64) -> Caustic {
     // over the box and a margin: the sun's refracted rays land a metre
     // sideways over two metres of depth, and beyond the map the floor reads 1
     let half = box_half() + 3.0;
@@ -57,7 +53,10 @@ pub fn caustic_for_geometry(
     // launch from beyond the map too: a cell near the map's edge is lit by
     // rays from both sides, or the edge shows as a frame
     let margin = 1.5;
-    let (lx, ly) = (((2.0 * half + 2.0 * margin) / cell) as usize, ((2.0 * half + 2.0 * margin) / cell) as usize);
+    let (lx, ly) = (
+        ((2.0 * half + 2.0 * margin) / cell) as usize,
+        ((2.0 * half + 2.0 * margin) / cell) as usize,
+    );
     let l_origin = [-half - margin, -half - margin];
     let s = sun_dir();
     let d = -s;
@@ -84,7 +83,9 @@ pub fn caustic_for_geometry(
                     let sx = fx - d_flat.x * back;
                     let sy = fy - d_flat.y * back;
                     let n = surface.normal(sx, sy);
-                    let Some((dr, ci, ct)) = refract(d, n, 1.0, N_WATER) else { continue };
+                    let Some((dr, ci, ct)) = refract(d, n, 1.0, N_WATER) else {
+                        continue;
+                    };
                     let tr = 1.0 - fresnel(1.0, N_WATER, ci, ct);
                     let z0 = surface.height(sx, sy);
                     let tt = (z0 + geometry.depth) / -dr.z;
@@ -100,7 +101,8 @@ pub fn caustic_for_geometry(
                         if jx < 0 || jy < 0 || jx >= nx as i64 || jy >= ny as i64 {
                             continue;
                         }
-                        let ww = (if dx == 0 { 1.0 - wx } else { wx }) * (if dy == 0 { 1.0 - wy } else { wy });
+                        let ww = (if dx == 0 { 1.0 - wx } else { wx })
+                            * (if dy == 0 { 1.0 - wy } else { wy });
                         e[jy as usize * nx + jx as usize] += w * ww;
                     }
                 }
@@ -116,13 +118,23 @@ pub fn caustic_for_geometry(
                 a
             },
         );
-    Caustic { origin, cell, nx, ny, e }
+    Caustic {
+        origin,
+        cell,
+        nx,
+        ny,
+        e,
+    }
 }
 
 /// The same caustic, traced on the GPU: three million rays, the composed
 /// surface evaluated in WGSL, deposited through fixed-point atomics. The CPU
 /// version above stays the reference; `KOSM_GPU_RENDER=0` selects it.
-pub fn caustic_gpu(gpu: &mut kosm_mpm::GpuCaustic, surface: &Surface, cell: f64) -> Option<Caustic> {
+pub fn caustic_gpu(
+    gpu: &mut kosm_mpm::GpuCaustic,
+    surface: &Surface,
+    cell: f64,
+) -> Option<Caustic> {
     caustic_gpu_for_geometry(gpu, surface, PoolGeometry::reference(), cell)
 }
 
@@ -136,7 +148,13 @@ pub fn caustic_gpu_for_geometry(
     let half = box_half() + 3.0;
     let fz: Vec<f32> = g.z.iter().map(|z| *z as f32).collect();
     // no far field yet (the first frames, or the ring model): a flat pool
-    let zero = HeightGrid { origin: [-POOL_X, -POOL_Y], cell: POOL_X, nx: 2, ny: 2, z: vec![0.0; 4] };
+    let zero = HeightGrid {
+        origin: [-POOL_X, -POOL_Y],
+        cell: POOL_X,
+        nx: 2,
+        ny: 2,
+        z: vec![0.0; 4],
+    };
     let f = surface.far.as_ref().unwrap_or(&zero);
     let rz: Vec<f32> = f.z.iter().map(|z| *z as f32).collect();
     let d = -sun_dir();
@@ -153,9 +171,26 @@ pub fn caustic_gpu_for_geometry(
         sponge: SPONGE as f32,
         blend: BLEND as f32,
     };
-    let fine = kosm_mpm::Grid { origin: [g.origin[0] as f32, g.origin[1] as f32], cell: g.cell as f32, nx: g.nx as u32, ny: g.ny as u32, z: &fz };
-    let far = kosm_mpm::Grid { origin: [f.origin[0] as f32, f.origin[1] as f32], cell: f.cell as f32, nx: f.nx as u32, ny: f.ny as u32, z: &rz };
+    let fine = kosm_mpm::Grid {
+        origin: [g.origin[0] as f32, g.origin[1] as f32],
+        cell: g.cell as f32,
+        nx: g.nx as u32,
+        ny: g.ny as u32,
+        z: &fz,
+    };
+    let far = kosm_mpm::Grid {
+        origin: [f.origin[0] as f32, f.origin[1] as f32],
+        cell: f.cell as f32,
+        nx: f.nx as u32,
+        ny: f.ny as u32,
+        z: &rz,
+    };
     let (nx, ny, e) = gpu.trace(&cfg, &fine, &far);
-    Some(Caustic { origin: [-half, -half], cell, nx, ny, e: e.into_iter().map(|v| v as f64).collect() })
+    Some(Caustic {
+        origin: [-half, -half],
+        cell,
+        nx,
+        ny,
+        e: e.into_iter().map(|v| v as f64).collect(),
+    })
 }
-

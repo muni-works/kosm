@@ -147,7 +147,9 @@ pub fn library_gpu() -> (Vec<GpuMaterial>, HashMap<String, u32>) {
     let mut buf = Vec::with_capacity(super::names().len());
     let mut index = HashMap::with_capacity(super::names().len());
     for name in super::names() {
-        let Some(m) = super::named(name) else { continue };
+        let Some(m) = super::named(name) else {
+            continue;
+        };
         index.insert((*name).to_string(), buf.len() as u32);
         buf.push(m.gpu());
     }
@@ -197,7 +199,9 @@ mod tests {
         let (buf, index) = library_gpu();
         assert_eq!(buf.len(), super::super::names().len());
         for name in super::super::names() {
-            let i = *index.get(*name).unwrap_or_else(|| panic!("{name} is in the map"));
+            let i = *index
+                .get(*name)
+                .unwrap_or_else(|| panic!("{name} is in the map"));
             let m = super::super::named(name).unwrap();
             assert_eq!(buf[i as usize], m.gpu(), "{name} is at its own index");
         }
