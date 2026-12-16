@@ -43,7 +43,11 @@ fn mv(a: &M3, v: [f64; 3]) -> [f64; 3] {
 fn exp(w: [f64; 3]) -> M3 {
     let th = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
     let k = [[0.0, -w[2], w[1]], [w[2], 0.0, -w[0]], [-w[1], w[0], 0.0]];
-    let (a, b) = if th < 1e-12 { (1.0, 0.5) } else { (th.sin() / th, (1.0 - th.cos()) / (th * th)) };
+    let (a, b) = if th < 1e-12 {
+        (1.0, 0.5)
+    } else {
+        (th.sin() / th, (1.0 - th.cos()) / (th * th))
+    };
     let k2 = mul(&k, &k);
     let mut r = [[0.0; 3]; 3];
     for i in 0..3 {
@@ -56,8 +60,16 @@ fn exp(w: [f64; 3]) -> M3 {
 fn log(r: &M3) -> [f64; 3] {
     let c = ((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0);
     let th = c.acos();
-    let s = if th < 1e-9 { 0.5 } else { th / (2.0 * th.sin()) };
-    [s * (r[2][1] - r[1][2]), s * (r[0][2] - r[2][0]), s * (r[1][0] - r[0][1])]
+    let s = if th < 1e-9 {
+        0.5
+    } else {
+        th / (2.0 * th.sin())
+    };
+    [
+        s * (r[2][1] - r[1][2]),
+        s * (r[0][2] - r[2][0]),
+        s * (r[1][0] - r[0][1]),
+    ]
 }
 fn angle(r: &M3) -> f64 {
     let w = log(r);
@@ -81,8 +93,14 @@ impl Img {
         }
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
         let (fx, fy) = (x - x0 as f64, y - y0 as f64);
-        let (a, b, c, d) = (self.at(x0, y0), self.at(x0 + 1, y0), self.at(x0, y0 + 1), self.at(x0 + 1, y0 + 1));
-        let v = a * (1.0 - fx) * (1.0 - fy) + b * fx * (1.0 - fy) + c * (1.0 - fx) * fy + d * fx * fy;
+        let (a, b, c, d) = (
+            self.at(x0, y0),
+            self.at(x0 + 1, y0),
+            self.at(x0, y0 + 1),
+            self.at(x0 + 1, y0 + 1),
+        );
+        let v =
+            a * (1.0 - fx) * (1.0 - fy) + b * fx * (1.0 - fy) + c * (1.0 - fx) * fy + d * fx * fy;
         let gx = (b - a) * (1.0 - fy) + (d - c) * fy;
         let gy = (c - a) * (1.0 - fx) + (d - b) * fx;
         Some((v, gx, gy))
@@ -114,7 +132,11 @@ impl Img {
             let (x, y) = (2 * (i % w), 2 * (i / w));
             0.25 * (b.at(x, y) + b.at(x + 1, y) + b.at(x, y + 1) + b.at(x + 1, y + 1))
         });
-        Img { w, h, p: p.collect() }
+        Img {
+            w,
+            h,
+            p: p.collect(),
+        }
     }
 }
 
@@ -127,7 +149,12 @@ struct K {
 }
 impl K {
     fn half(self) -> K {
-        K { fx: self.fx / 2.0, fy: self.fy / 2.0, cx: (self.cx + 0.5) / 2.0 - 0.5, cy: (self.cy + 0.5) / 2.0 - 0.5 }
+        K {
+            fx: self.fx / 2.0,
+            fy: self.fy / 2.0,
+            cx: (self.cx + 0.5) / 2.0 - 0.5,
+            cy: (self.cy + 0.5) / 2.0 - 0.5,
+        }
     }
 }
 
@@ -154,7 +181,9 @@ fn loss(l: &Level, r: &M3, grad: bool) -> (f64, [f64; 3], usize) {
                 continue;
             }
             let (u, v) = (k.fx * xa[0] / xa[2] + k.cx, k.fy * xa[1] / xa[2] + k.cy);
-            let Some((p, gx, gy)) = l.a.sample(u, v) else { continue };
+            let Some((p, gx, gy)) = l.a.sample(u, v) else {
+                continue;
+            };
             ps.push(p);
             ts.push(l.b.at(x, y));
             if grad {
@@ -162,9 +191,19 @@ fn loss(l: &Level, r: &M3, grad: bool) -> (f64, [f64; 3], usize) {
                 let iz = 1.0 / xa[2];
                 let du = [k.fx * iz, 0.0, -k.fx * xa[0] * iz * iz];
                 let dv = [0.0, k.fy * iz, -k.fy * xa[1] * iz * iz];
-                let g = [gx * du[0] + gy * dv[0], gx * du[1] + gy * dv[1], gx * du[2] + gy * dv[2]];
+                let g = [
+                    gx * du[0] + gy * dv[0],
+                    gx * du[1] + gy * dv[1],
+                    gx * du[2] + gy * dv[2],
+                ];
                 // −[X]× columns: ∂X/∂δ_j = e_j × X.
-                let cross = |e: [f64; 3]| [e[1] * xa[2] - e[2] * xa[1], e[2] * xa[0] - e[0] * xa[2], e[0] * xa[1] - e[1] * xa[0]];
+                let cross = |e: [f64; 3]| {
+                    [
+                        e[1] * xa[2] - e[2] * xa[1],
+                        e[2] * xa[0] - e[0] * xa[2],
+                        e[0] * xa[1] - e[1] * xa[0],
+                    ]
+                };
                 let jj = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| {
                     let c = cross(e);
                     g[0] * c[0] + g[1] * c[1] + g[2] * c[2]
@@ -176,9 +215,18 @@ fn loss(l: &Level, r: &M3, grad: bool) -> (f64, [f64; 3], usize) {
     let n = ps.len() as f64;
     let mean = |v: &[f64]| v.iter().sum::<f64>() / n;
     let (mp, mt) = (mean(&ps), mean(&ts));
-    let sp = (ps.iter().map(|p| (p - mp).powi(2)).sum::<f64>() / n).sqrt().max(1e-9);
-    let st = (ts.iter().map(|t| (t - mt).powi(2)).sum::<f64>() / n).sqrt().max(1e-9);
-    let c: f64 = ps.iter().zip(&ts).map(|(p, t)| (p - mp) / sp * (t - mt) / st).sum::<f64>() / n;
+    let sp = (ps.iter().map(|p| (p - mp).powi(2)).sum::<f64>() / n)
+        .sqrt()
+        .max(1e-9);
+    let st = (ts.iter().map(|t| (t - mt).powi(2)).sum::<f64>() / n)
+        .sqrt()
+        .max(1e-9);
+    let c: f64 = ps
+        .iter()
+        .zip(&ts)
+        .map(|(p, t)| (p - mp) / sp * (t - mt) / st)
+        .sum::<f64>()
+        / n;
     let mut g = [0.0; 3];
     if grad {
         for i in 0..ps.len() {
@@ -243,11 +291,19 @@ fn fit(levels: &[Level], mut r: M3, iters: &[usize]) -> M3 {
 
 fn load_y(path: &Path, w: usize, h: usize) -> Img {
     let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    Img { w, h, p: b[..w * h].iter().map(|&v| v as f64 / 255.0).collect() }
+    Img {
+        w,
+        h,
+        p: b[..w * h].iter().map(|&v| v as f64 / 255.0).collect(),
+    }
 }
 
 fn jsonl(p: PathBuf) -> Vec<serde_json::Value> {
-    std::fs::read_to_string(&p).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    std::fs::read_to_string(&p)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
 }
 
 fn pyramid(k: K, a: Img, b: Img) -> Vec<Level> {
@@ -256,31 +312,69 @@ fn pyramid(k: K, a: Img, b: Img) -> Vec<Level> {
     let (a2, b2) = (a.half(), b.half());
     let (a4, b4) = (a2.half(), b2.half());
     vec![
-        Level { k: k.half().half(), a: a4.blur(), b: b4.blur(), step: 1 },
-        Level { k: k.half(), a: a2.blur(), b: b2.blur(), step: 1 },
-        Level { k, a: a1, b: b1, step: 2 },
+        Level {
+            k: k.half().half(),
+            a: a4.blur(),
+            b: b4.blur(),
+            step: 1,
+        },
+        Level {
+            k: k.half(),
+            a: a2.blur(),
+            b: b2.blur(),
+            step: 1,
+        },
+        Level {
+            k,
+            a: a1,
+            b: b1,
+            step: 2,
+        },
     ]
 }
 
 /// Error of `r` against `truth`, split into camera axes (deg): pitch (x), yaw (y, down axis), roll (z).
 fn err(r: &M3, truth: &M3) -> ([f64; 3], f64) {
     let e = log(&mul(r, &tr(truth)));
-    (e.map(f64::to_degrees), angle(&mul(r, &tr(truth))).to_degrees())
+    (
+        e.map(f64::to_degrees),
+        angle(&mul(r, &tr(truth))).to_degrees(),
+    )
 }
 
 fn main() {
     let Ok(dir) = std::env::var("K1_SWEEP") else {
-        eprintln!("K1_SWEEP not set: this example needs the 2026-08-14 garage sweep (not in the repo)");
+        eprintln!(
+            "K1_SWEEP not set: this example needs the 2026-08-14 garage sweep (not in the repo)"
+        );
         return;
     };
     let control = std::env::args().any(|a| a == "control");
     let dir = PathBuf::from(dir);
-    let ci: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("camera_info.json")).unwrap()).unwrap();
-    let (w, h) = (ci["width"].as_u64().unwrap() as usize, ci["height"].as_u64().unwrap() as usize);
-    let kk: Vec<f64> = ci["k"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let ci: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("camera_info.json")).unwrap())
+            .unwrap();
+    let (w, h) = (
+        ci["width"].as_u64().unwrap() as usize,
+        ci["height"].as_u64().unwrap() as usize,
+    );
+    let kk: Vec<f64> = ci["k"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
     // Diagnostic only: K1_FX_SCALE scales fx and fy (the pre-registered run uses 1).
-    let fs: f64 = std::env::var("K1_FX_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    let k = K { fx: kk[0] * fs, fy: kk[4] * fs, cx: kk[2], cy: kk[5] };
+    let fs: f64 = std::env::var("K1_FX_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0);
+    let k = K {
+        fx: kk[0] * fs,
+        fy: kk[4] * fs,
+        cx: kk[2],
+        cy: kk[5],
+    };
     let stares = jsonl(dir.join("stares.jsonl"));
     let poses = jsonl(dir.join("poses.jsonl"));
     let frames = jsonl(dir.join("frames.jsonl"));
@@ -290,7 +384,14 @@ fn main() {
         .iter()
         .map(|s| {
             let m = (s["t_start"].as_f64().unwrap() + s["t_end"].as_f64().unwrap()) / 2.0;
-            let f = frames.iter().min_by(|a, b| (a["t"].as_f64().unwrap() - m).abs().total_cmp(&(b["t"].as_f64().unwrap() - m).abs())).unwrap();
+            let f = frames
+                .iter()
+                .min_by(|a, b| {
+                    (a["t"].as_f64().unwrap() - m)
+                        .abs()
+                        .total_cmp(&(b["t"].as_f64().unwrap() - m).abs())
+                })
+                .unwrap();
             f["frame"].as_u64().unwrap()
         })
         .collect();
@@ -299,14 +400,21 @@ fn main() {
     let rot: Vec<M3> = poses
         .iter()
         .map(|p| {
-            let v: Vec<f64> = p["cam_rot"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+            let v: Vec<f64> = p["cam_rot"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
             [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]]
         })
         .collect();
 
     let mut errs = Vec::new();
     let mut fits: Vec<(f64, M3, M3)> = Vec::new(); // (pitch, FK truth, image fit)
-    println!("pair  cmd(y,p)->(y,p)   |FK| deg  ncc0   ncc   fd-rel    err(pitch,yaw,roll) deg   |err|  sweep-argmin(yaw,pitch) deg");
+    println!(
+        "pair  cmd(y,p)->(y,p)   |FK| deg  ncc0   ncc   fd-rel    err(pitch,yaw,roll) deg   |err|  sweep-argmin(yaw,pitch) deg"
+    );
     for i in 0..stares.len() - 1 {
         let (ca, cb) = (&stares[i]["commanded"], &stares[i + 1]["commanded"]);
         if ca["pitch"] != cb["pitch"] {
@@ -329,7 +437,11 @@ fn main() {
                     let d = [(x as f64 - k.cx) / k.fx, (y as f64 - k.cy) / k.fy, 1.0];
                     let xa = mv(&truth, d);
                     let (u, v) = (k.fx * xa[0] / xa[2] + k.cx, k.fy * xa[1] / xa[2] + k.cy);
-                    let val = if xa[2] > 0.1 { a.sample(u, v).map(|s| s.0).unwrap_or(0.5) } else { 0.5 };
+                    let val = if xa[2] > 0.1 {
+                        a.sample(u, v).map(|s| s.0).unwrap_or(0.5)
+                    } else {
+                        0.5
+                    };
                     b.p[y * w + x] = val + rnd() * 2.0 * 3.46 / 255.0; // σ ≈ 2/255
                 }
             }
@@ -337,7 +449,10 @@ fn main() {
         let lv = pyramid(k, a, b);
         // Start: FK + (yaw +0.10, pitch −0.05) rad in B's camera axes (y is down, so yaw is about y).
         let start = mul(&truth, &exp([-0.05, 0.10, 0.0]));
-        let fd = lv.iter().map(|l| fd_check(l, &start)).fold(0.0f64, f64::max);
+        let fd = lv
+            .iter()
+            .map(|l| fd_check(l, &start))
+            .fold(0.0f64, f64::max);
         let ncc0 = 1.0 - loss(&lv[2], &truth, false).0;
         let r = fit(&lv, start, &[60, 40, 20]);
         let ncc = 1.0 - loss(&lv[2], &r, false).0;
@@ -346,7 +461,10 @@ fn main() {
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for iy in -12..=12 {
             for ip in -12..=12 {
-                let (dy, dp) = ((iy as f64 * 0.25).to_radians(), (ip as f64 * 0.25).to_radians());
+                let (dy, dp) = (
+                    (iy as f64 * 0.25).to_radians(),
+                    (ip as f64 * 0.25).to_radians(),
+                );
                 let f = loss(&lv[1], &mul(&truth, &exp([dp, dy, 0.0])), false).0;
                 if f < best.0 {
                     best = (f, iy as f64 * 0.25, ip as f64 * 0.25);
@@ -372,7 +490,11 @@ fn main() {
     }
     errs.sort_by(f64::total_cmp);
     let pass = errs.iter().filter(|&&e| e < 1.0).count();
-    println!("\n{} pairs: {pass} within 1.0°, median {:.3}°", errs.len(), errs[errs.len() / 2]);
+    println!(
+        "\n{} pairs: {pass} within 1.0°, median {:.3}°",
+        errs.len(),
+        errs[errs.len() / 2]
+    );
     mount(&fits);
 
     // FK's pitch axis in the camera frame: same yaw, adjacent pitch (stares i, i+7).
@@ -383,14 +505,21 @@ fn main() {
         }
         let w = log(&mul(&tr(&rot[i]), &rot[i + 7]));
         let n = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
-        let sg = if ph[0] * w[0] + ph[1] * w[1] + ph[2] * w[2] < 0.0 { -1.0 } else { 1.0 };
+        let sg = if ph[0] * w[0] + ph[1] * w[1] + ph[2] * w[2] < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
         for j in 0..3 {
             ph[j] += sg * w[j] / n;
         }
     }
     let n = (ph[0] * ph[0] + ph[1] * ph[1] + ph[2] * ph[2]).sqrt();
     let ph = ph.map(|v| v / n);
-    println!("\nFK pitch axis in camera frame: ({:+.3}, {:+.3}, {:+.3})", ph[0], ph[1], ph[2]);
+    println!(
+        "\nFK pitch axis in camera frame: ({:+.3}, {:+.3}, {:+.3})",
+        ph[0], ph[1], ph[2]
+    );
     head(&fits, ph);
 }
 
@@ -405,7 +534,11 @@ fn head_pair(th: &[f64; 5], ph: [f64; 3], pitch: f64, t: &M3) -> M3 {
 }
 
 fn fit_head(data: &[&(f64, M3, M3)], ph: [f64; 3]) -> [f64; 5] {
-    let f = |th: [f64; 5]| data.iter().map(|(p, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *p, t))).powi(2)).sum::<f64>();
+    let f = |th: [f64; 5]| {
+        data.iter()
+            .map(|(p, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *p, t))).powi(2))
+            .sum::<f64>()
+    };
     let (mut th, mut step) = ([0.0; 5], 1e-2);
     for _ in 0..5000 {
         let h = 1e-7;
@@ -443,7 +576,11 @@ fn head(fits: &[(f64, M3, M3)], ph: [f64; 3]) {
     for &p in &rows {
         let train: Vec<_> = fits.iter().filter(|f| f.0 != p).collect();
         let th = fit_head(&train, ph);
-        let e: Vec<f64> = fits.iter().filter(|f| f.0 == p).map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees()).collect();
+        let e: Vec<f64> = fits
+            .iter()
+            .filter(|f| f.0 == p)
+            .map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees())
+            .collect();
         println!(
             "  held {p:+.2}: s_y {:+.4} s_p {:+.4} M ({:+.2},{:+.2},{:+.2})  errs {:?}",
             th[0],
@@ -451,13 +588,18 @@ fn head(fits: &[(f64, M3, M3)], ph: [f64; 3]) {
             th[2].to_degrees(),
             th[3].to_degrees(),
             th[4].to_degrees(),
-            e.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>()
+            e.iter()
+                .map(|v| (v * 100.0).round() / 100.0)
+                .collect::<Vec<_>>()
         );
         held.extend(e);
     }
     let all: Vec<_> = fits.iter().collect();
     let th = fit_head(&all, ph);
-    let mut ins: Vec<f64> = fits.iter().map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees()).collect();
+    let mut ins: Vec<f64> = fits
+        .iter()
+        .map(|(q, t, r)| angle(&mul(&tr(r), &head_pair(&th, ph, *q, t))).to_degrees())
+        .collect();
     ins.sort_by(f64::total_cmp);
     held.sort_by(f64::total_cmp);
     println!(
@@ -482,7 +624,11 @@ fn mount_err(m: &M3, t: &M3, r: &M3) -> f64 {
 /// A constant camera-mount rotation, fitted by descent on Σ err² with
 /// central-difference gradients (3 params), from identity.
 fn fit_mount(data: &[&(f64, M3, M3)]) -> [f64; 3] {
-    let f = |w: [f64; 3]| data.iter().map(|(_, t, r)| mount_err(&exp(w), t, r).powi(2)).sum::<f64>();
+    let f = |w: [f64; 3]| {
+        data.iter()
+            .map(|(_, t, r)| mount_err(&exp(w), t, r).powi(2))
+            .sum::<f64>()
+    };
     let (mut w, mut step) = ([0.0; 3], 1e-2);
     for _ in 0..2000 {
         let h = 1e-6;
@@ -518,8 +664,20 @@ fn mount(fits: &[(f64, M3, M3)]) {
         let train: Vec<_> = fits.iter().filter(|f| f.0 != p).collect();
         let w = fit_mount(&train);
         let m = exp(w);
-        let e: Vec<f64> = fits.iter().filter(|f| f.0 == p).map(|(_, t, r)| mount_err(&m, t, r)).collect();
-        println!("  held pitch {p:+.2}: M = ({:+.2}, {:+.2}, {:+.2})  held-out errs {:?}", w[0].to_degrees(), w[1].to_degrees(), w[2].to_degrees(), e.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>());
+        let e: Vec<f64> = fits
+            .iter()
+            .filter(|f| f.0 == p)
+            .map(|(_, t, r)| mount_err(&m, t, r))
+            .collect();
+        println!(
+            "  held pitch {p:+.2}: M = ({:+.2}, {:+.2}, {:+.2})  held-out errs {:?}",
+            w[0].to_degrees(),
+            w[1].to_degrees(),
+            w[2].to_degrees(),
+            e.iter()
+                .map(|v| (v * 100.0).round() / 100.0)
+                .collect::<Vec<_>>()
+        );
         held.extend(e);
     }
     let all: Vec<_> = fits.iter().collect();

@@ -36,11 +36,28 @@ fn plant() -> Plant {
     q0[1] = -0.5;
     q0[2] = 0.3;
     let v0 = DVec::zeros(model.nv);
-    Plant { model, ground: -10.0, q0, v0, material: ContactMaterial::default(), knobs: vec![Knob::V0(POS), Knob::V0(POS + 2)] }
+    Plant {
+        model,
+        ground: -10.0,
+        q0,
+        v0,
+        material: ContactMaterial::default(),
+        knobs: vec![Knob::V0(POS), Knob::V0(POS + 2)],
+    }
 }
 
 fn fleet(worlds: usize) -> Fleet {
-    Fleet::new(plant(), HALF, view(), SIZE, SPP, 2, worlds, FRAMES.to_vec(), N_EDGE)
+    Fleet::new(
+        plant(),
+        HALF,
+        view(),
+        SIZE,
+        SPP,
+        2,
+        worlds,
+        FRAMES.to_vec(),
+        N_EDGE,
+    )
 }
 
 fn select(f: &mut Fleet, gpu: bool) {
@@ -63,7 +80,10 @@ fn residual(f: &mut Fleet, a: &[Vec<f64>], b: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let ia = f.render(a, 91);
     let ib = f.render(b, 92);
     f.scene.spp = SPP;
-    ia.iter().zip(&ib).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect()
+    ia.iter()
+        .zip(&ib)
+        .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+        .collect()
 }
 
 fn ms(d: Duration) -> f64 {
@@ -85,7 +105,12 @@ fn show(label: &str, t: &Timing, per: f64) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let gpu = args.iter().any(|a| a == "gpu");
-    let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).and_then(|v| v.parse::<usize>().ok()));
+    let opt = |k: &str| {
+        args.iter().find_map(|a| {
+            a.strip_prefix(&format!("{k}="))
+                .and_then(|v| v.parse::<usize>().ok())
+        })
+    };
     match args.get(1).map(String::as_str) {
         #[cfg(feature = "gpu")]
         Some("split") => {
@@ -111,7 +136,12 @@ fn check(seeds: usize) {
 
     // the CD reference: the spike's own single-box chain (kosm-diff lib),
     // k² fixed R2 points per pixel, common random numbers.
-    let mut ch = Chain { plant: plant(), eye: eye(HALF, false, view(), SIZE, SPP, 2), frames: FRAMES.to_vec(), n_edge: N_EDGE };
+    let mut ch = Chain {
+        plant: plant(),
+        eye: eye(HALF, false, view(), SIZE, SPP, 2),
+        frames: FRAMES.to_vec(),
+        n_edge: N_EDGE,
+    };
     let k = 32;
     let h = [0.01, 0.01];
     let t0 = Instant::now();
@@ -129,7 +159,14 @@ fn check(seeds: usize) {
         cdr.push(r);
     }
     let (cm, cs) = stats(&cdr);
-    println!("CD     k={k} h=0.01, 4 seeds: dℒ/dvx0 {:+.4} ± {:.4}  dℒ/dvz0 {:+.4} ± {:.4}  ({:.1?})", cm[0], cs[0], cm[1], cs[1], t0.elapsed());
+    println!(
+        "CD     k={k} h=0.01, 4 seeds: dℒ/dvx0 {:+.4} ± {:.4}  dℒ/dvz0 {:+.4} ± {:.4}  ({:.1?})",
+        cm[0],
+        cs[0],
+        cm[1],
+        cs[1],
+        t0.elapsed()
+    );
 
     let mut backends = vec![false];
     if cfg!(feature = "gpu") {
@@ -146,7 +183,9 @@ fn check(seeds: usize) {
         let mut runs = Vec::new();
         let mut rows = Vec::new();
         for sd in 0..seeds as u64 {
-            let (gt, gq) = f.grad_linear(&[start.clone()], &g, 10 + sd, &mut tm).expect("adjoint");
+            let (gt, gq) = f
+                .grad_linear(&[start.clone()], &g, 10 + sd, &mut tm)
+                .expect("adjoint");
             runs.push(gt[0].clone());
             rows.push((gq, gt[0].clone()));
         }
@@ -155,10 +194,19 @@ fn check(seeds: usize) {
             let z = (gm[j] - cm[j]) / (gs[j].powi(2) + cs[j].powi(2)).sqrt();
             println!(
                 "chain  {name} dℒ/dθ{j}: {:+.4} ± {:.4}   CD {:+.4} ± {:.4}   rel {:+.1}%  z {:+.2}",
-                gm[j], gs[j], cm[j], cs[j], 100.0 * (gm[j] - cm[j]) / cm[j].abs(), z
+                gm[j],
+                gs[j],
+                cm[j],
+                cs[j],
+                100.0 * (gm[j] - cm[j]) / cm[j].abs(),
+                z
             );
         }
-        show(&format!("{name} gradient, 1 world × 4 frames"), &tm, seeds as f64);
+        show(
+            &format!("{name} gradient, 1 world × 4 frames"),
+            &tm,
+            seeds as f64,
+        );
         per_seed.push(rows);
     }
     #[cfg(feature = "gpu")]
@@ -178,7 +226,9 @@ fn check(seeds: usize) {
                 worst_t = worst_t.max((a - b).abs() / a.abs().max(1e-12));
             }
         }
-        println!("agree  gpu vs cpu, same seeds: worst ∂ℒ/∂q rel (to the item's max) {worst_q:.1e}; worst dℒ/dθ rel {worst_t:.1e}");
+        println!(
+            "agree  gpu vs cpu, same seeds: worst ∂ℒ/∂q rel (to the item's max) {worst_q:.1e}; worst dℒ/dθ rel {worst_t:.1e}"
+        );
     }
 }
 
@@ -194,13 +244,26 @@ fn fit(n: usize, gpu: bool, iters: usize) {
     let truths: Vec<Vec<f64>> = if n == 1 {
         vec![vec![1.0, 2.0]]
     } else {
-        (0..n).map(|_| vec![0.8 + 0.4 * u(), 1.8 + 0.4 * u()]).collect()
+        (0..n)
+            .map(|_| vec![0.8 + 0.4 * u(), 1.8 + 0.4 * u()])
+            .collect()
     };
-    let mut th: Vec<Vec<f64>> = truths.iter().map(|t| vec![t[0] - 0.3, t[1] + 0.3]).collect();
+    let mut th: Vec<Vec<f64>> = truths
+        .iter()
+        .map(|t| vec![t[0] - 0.3, t[1] + 0.3])
+        .collect();
     let mut f = fleet(n);
     select(&mut f, gpu);
     let name = f.backend.name();
-    println!("fit    {name}: {n} worlds × {} frames = {} items, {}×{} {}spp, {} edge samples/item", FRAMES.len(), f.items(), SIZE.0, SIZE.1, SPP, N_EDGE);
+    println!(
+        "fit    {name}: {n} worlds × {} frames = {} items, {}×{} {}spp, {} edge samples/item",
+        FRAMES.len(),
+        f.items(),
+        SIZE.0,
+        SIZE.1,
+        SPP,
+        N_EDGE
+    );
     let target = f.render(&truths, 77);
     let (mut m, mut v) = (vec![vec![0.0; 2]; n], vec![vec![0.0; 2]; n]);
     let lr = 0.03;
@@ -212,7 +275,11 @@ fn fit(n: usize, gpu: bool, iters: usize) {
         let t0 = Instant::now();
         let img = f.render(&th, 2000 + it as u64);
         t_render += t0.elapsed();
-        let g: Vec<Vec<f64>> = img.iter().zip(&target).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect();
+        let g: Vec<Vec<f64>> = img
+            .iter()
+            .zip(&target)
+            .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+            .collect();
         let (gr, _) = match f.grad_linear(&th, &g, 3000 + it as u64, &mut tm) {
             Ok(x) => x,
             Err(e) => {
@@ -230,9 +297,19 @@ fn fit(n: usize, gpu: bool, iters: usize) {
             }
         }
         if it % 5 == 0 || it == iters - 1 {
-            let l2: f64 = img.iter().zip(&target).flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2))).sum::<f64>() / n as f64;
+            let l2: f64 = img
+                .iter()
+                .zip(&target)
+                .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)))
+                .sum::<f64>()
+                / n as f64;
             let err = errs(&th, &truths);
-            println!("fit    it {it:3}  L2/world {l2:8.2}  |θ−θ*| median {:.4} max {:.4}  world0 {:?}", err[err.len() / 2], err[err.len() - 1], th[0].iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>());
+            println!(
+                "fit    it {it:3}  L2/world {l2:8.2}  |θ−θ*| median {:.4} max {:.4}  world0 {:?}",
+                err[err.len() / 2],
+                err[err.len() - 1],
+                th[0].iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>()
+            );
         }
     }
     let wall = t_all.elapsed();
@@ -246,9 +323,22 @@ fn fit(n: usize, gpu: bool, iters: usize) {
         within(0.05)
     );
     let per = iters as f64;
-    println!("time   {name} wall {:.1?} for {iters} iters: {:.1} ms/iter = render {:.1} + gradient {:.1}", wall, ms(wall) / per, ms(t_render) / per, ms(tm.total()) / per);
-    show(&format!("{name} gradient, {n} worlds × {kf} frames"), &tm, per);
-    println!("time   {name} per world-step: {:.2} ms (render + gradient)", ms(wall) / per / n as f64);
+    println!(
+        "time   {name} wall {:.1?} for {iters} iters: {:.1} ms/iter = render {:.1} + gradient {:.1}",
+        wall,
+        ms(wall) / per,
+        ms(t_render) / per,
+        ms(tm.total()) / per
+    );
+    show(
+        &format!("{name} gradient, {n} worlds × {kf} frames"),
+        &tm,
+        per,
+    );
+    println!(
+        "time   {name} per world-step: {:.2} ms (render + gradient)",
+        ms(wall) / per / n as f64
+    );
     #[cfg(feature = "gpu")]
     if let kosm_diff::fleet::Backend::Gpu(d) = &f.backend {
         println!("device pair-trace wavefronts built: {}", d.builds);
@@ -256,7 +346,11 @@ fn fit(n: usize, gpu: bool, iters: usize) {
 }
 
 fn errs(th: &[Vec<f64>], truth: &[Vec<f64>]) -> Vec<f64> {
-    let mut e: Vec<f64> = th.iter().zip(truth).map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()).collect();
+    let mut e: Vec<f64> = th
+        .iter()
+        .zip(truth)
+        .map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt())
+        .collect();
     e.sort_by(f64::total_cmp);
     e
 }
@@ -269,7 +363,9 @@ fn split(f: &mut Fleet, start: &[f64], g: &[Vec<f64>]) {
     let seeds = 8u64;
     let run = |f: &mut Fleet, gpu: bool| {
         select(f, gpu);
-        (0..seeds).map(|sd| f.pose_vjp(&qs, g, 10 + sd, &mut Timing::default())).collect::<Vec<_>>()
+        (0..seeds)
+            .map(|sd| f.pose_vjp(&qs, g, 10 + sd, &mut Timing::default()))
+            .collect::<Vec<_>>()
     };
     let c = run(f, false);
     let d = run(f, true);
@@ -277,11 +373,26 @@ fn split(f: &mut Fleet, start: &[f64], g: &[Vec<f64>]) {
         let (mut worst_rel, mut worst_z, mut at) = (0.0f64, 0.0f64, (0, 0));
         for i in 0..qs.len() {
             for j in 0..qs[0].len() {
-                let get = |r: &Vec<Vec<(Vec<f64>, Vec<f64>)>>, s: usize| if pick == 0 { r[s][i].0[j] } else { r[s][i].1[j] };
+                let get = |r: &Vec<Vec<(Vec<f64>, Vec<f64>)>>, s: usize| {
+                    if pick == 0 {
+                        r[s][i].0[j]
+                    } else {
+                        r[s][i].1[j]
+                    }
+                };
                 let cs: Vec<Vec<f64>> = (0..seeds as usize).map(|s| vec![get(&c, s)]).collect();
                 let (_, se) = stats(&cs);
                 let sd_one = se[0] * (seeds as f64).sqrt();
-                let big = (0..qs[0].len()).map(|jj| if pick == 0 { c[0][i].0[jj] } else { c[0][i].1[jj] }.abs()).fold(0.0, f64::max);
+                let big = (0..qs[0].len())
+                    .map(|jj| {
+                        if pick == 0 {
+                            c[0][i].0[jj]
+                        } else {
+                            c[0][i].1[jj]
+                        }
+                        .abs()
+                    })
+                    .fold(0.0, f64::max);
                 for s in 0..seeds as usize {
                     let diff = (get(&d, s) - get(&c, s)).abs();
                     if diff / big.max(1e-12) > worst_rel {
@@ -293,13 +404,35 @@ fn split(f: &mut Fleet, start: &[f64], g: &[Vec<f64>]) {
             }
         }
         for i in 0..qs.len() {
-            let big = (0..qs[0].len()).map(|jj| if pick == 0 { c[0][i].0[jj] } else { c[0][i].1[jj] }.abs()).fold(0.0, f64::max);
+            let big = (0..qs[0].len())
+                .map(|jj| {
+                    if pick == 0 {
+                        c[0][i].0[jj]
+                    } else {
+                        c[0][i].1[jj]
+                    }
+                    .abs()
+                })
+                .fold(0.0, f64::max);
             let w = (0..seeds as usize)
                 .flat_map(|s| (0..qs[0].len()).map(move |j| (s, j)))
-                .map(|(s, j)| if pick == 0 { (d[s][i].0[j] - c[s][i].0[j]).abs() } else { (d[s][i].1[j] - c[s][i].1[j]).abs() })
+                .map(|(s, j)| {
+                    if pick == 0 {
+                        (d[s][i].0[j] - c[s][i].0[j]).abs()
+                    } else {
+                        (d[s][i].1[j] - c[s][i].1[j]).abs()
+                    }
+                })
                 .fold(0.0, f64::max);
-            println!("split  {term} item {i} ({:.0} m out): worst |gpu−cpu| / item max {:.1e}", kosm_diff::fleet::offset(i, qs.len()).norm(), w / big.max(1e-12));
+            println!(
+                "split  {term} item {i} ({:.0} m out): worst |gpu−cpu| / item max {:.1e}",
+                kosm_diff::fleet::offset(i, qs.len()).norm(),
+                w / big.max(1e-12)
+            );
         }
-        println!("split  {term}: worst |gpu−cpu| / item max {worst_rel:.1e} (item {}, q{}); worst |gpu−cpu| / one-seed σ {worst_z:.2}", at.0, at.1);
+        println!(
+            "split  {term}: worst |gpu−cpu| / item max {worst_rel:.1e} (item {}, q{}); worst |gpu−cpu| / one-seed σ {worst_z:.2}",
+            at.0, at.1
+        );
     }
 }

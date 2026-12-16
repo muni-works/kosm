@@ -25,8 +25,20 @@ fn ballistic() -> Chain {
         material: ContactMaterial::default(),
         knobs: vec![Knob::V0(POS), Knob::V0(POS + 2)],
     };
-    let eye = eye(half, false, (Point3::new(0.2, -2.5, 0.7), Point3::new(0.2, 0.0, 0.6)), (48, 36), 4, 2);
-    Chain { plant, eye, frames: vec![100, 200], n_edge: 4096 }
+    let eye = eye(
+        half,
+        false,
+        (Point3::new(0.2, -2.5, 0.7), Point3::new(0.2, 0.0, 0.6)),
+        (48, 36),
+        4,
+        2,
+    );
+    Chain {
+        plant,
+        eye,
+        frames: vec![100, 200],
+        n_edge: 4096,
+    }
 }
 
 /// phyz alone: dq_T/dθ by the adjoint against central differences. Deterministic.
@@ -35,7 +47,9 @@ fn phyz_adjoint_matches_central_differences() {
     let ch = ballistic();
     let theta = [1.0, 2.0];
     let n = 200;
-    let e: Vec<f64> = (0..ch.plant.model.nq).map(|i| if i == POS || i == POS + 2 { 1.0 } else { 0.0 }).collect();
+    let e: Vec<f64> = (0..ch.plant.model.nq)
+        .map(|i| if i == POS || i == POS + 2 { 1.0 } else { 0.0 })
+        .collect();
     let adj = ch.plant.vjp(&theta, n, &e).expect("adjoint");
     for j in 0..theta.len() {
         let side = |d: f64| {
@@ -47,7 +61,11 @@ fn phyz_adjoint_matches_central_differences() {
         let h = 1e-5;
         let fd = (side(h) - side(-h)) / (2.0 * h);
         let rel = (adj[j] - fd).abs() / fd.abs().max(1e-9);
-        assert!(rel < 1e-4, "θ{j}: adjoint {:+.6e} fd {fd:+.6e} rel {rel:.2e}", adj[j]);
+        assert!(
+            rel < 1e-4,
+            "θ{j}: adjoint {:+.6e} fd {fd:+.6e} rel {rel:.2e}",
+            adj[j]
+        );
     }
 }
 
@@ -68,9 +86,15 @@ fn chain_matches_central_differences() {
     let a = ch.render(&start, 91);
     let b = ch.render(&truth, 92);
     ch.eye.scene.spp = spp;
-    let g: Vec<Vec<f64>> = a.iter().zip(&b).map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect()).collect();
+    let g: Vec<Vec<f64>> = a
+        .iter()
+        .zip(&b)
+        .map(|(a, b)| a.iter().zip(b).map(|(x, y)| 2.0 * (x - y)).collect())
+        .collect();
 
-    let runs: Vec<_> = (0..4).map(|sd| ch.grad_linear(&start, &g, 10 + sd).expect("adjoint").0).collect();
+    let runs: Vec<_> = (0..4)
+        .map(|sd| ch.grad_linear(&start, &g, 10 + sd).expect("adjoint").0)
+        .collect();
     let (gm, gs) = stats(&runs);
     let mut cdr = Vec::new();
     for sd in 0..4 {
@@ -88,7 +112,10 @@ fn chain_matches_central_differences() {
     let (cm, cs) = stats(&cdr);
     for j in 0..start.len() {
         let z = (gm[j] - cm[j]) / (gs[j].powi(2) + cs[j].powi(2)).sqrt().max(1e-12);
-        println!("dℒ/dθ{j}: chain {:+.4e} ± {:.1e}  CD {:+.4e} ± {:.1e}  z {z:+.2}", gm[j], gs[j], cm[j], cs[j]);
+        println!(
+            "dℒ/dθ{j}: chain {:+.4e} ± {:.1e}  CD {:+.4e} ± {:.1e}  z {z:+.2}",
+            gm[j], gs[j], cm[j], cs[j]
+        );
         assert!(gm[j].signum() == cm[j].signum(), "θ{j}: sign disagrees");
         let rel = (gm[j] - cm[j]).abs() / cm[j].abs();
         assert!(rel < 0.15, "θ{j}: rel {rel:.3} (z {z:+.2})");

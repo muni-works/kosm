@@ -714,3 +714,128 @@ placement. That is harmless at 256 and would matter at thousands.
 - *Robust finding:* the images see 2.7 % more yaw than FK (s_y 0.022–0.032 in every fold).
 - *What is left:* the in-sample median stays at 0.50°. That residual is per-stare (backlash or settling), not a smooth head calibration.
 - *Progress:* the median went 0.76° (FK) → 0.69° (mount) → 0.57° (head model).
+
+## 10. The bet: pixel gradient against gradient-free search on contact
+
+`crates/kosm-diff/examples/bet.rs`. The question is whether kosm's
+physics-to-pixel gradient is worth having on a body touching the floor, or
+whether search does the work (as CEM did in ipse's rung12 real-robot fit,
+where the contact adjoint added 0–0.4 %).
+
+**Pre-registered** (written 2026-12-15, before any scored run; the only runs
+before it were §7's slide estimator checks below).
+
+*Cases.* Both recover θ = (vx₀, μ) from 4 frames (t = 0.1…0.4 s, 48 × 36,
+4 spp, sky + floor, §7's camera and look). The target frames are rendered
+once at 16 spp from the truth (seed fixed per run), outside the budget.
+- **A. Sliding box.** §7's slide: half (0.1, 0.1, 0.05) m, 0.5 kg, yawed
+  0.6 rad, resting on the floor. Truth (1.5 m/s, 0.3).
+- **B. K1 foot.** The K1 sole pad as a free box: vendor MJCF half extents
+  (0.09, 0.035, 0.018) m, 0.6 kg. It starts pitched 0.25 rad toe-up with the
+  heel 1 cm above the floor, falls, lands heel-first, slaps flat and slides.
+  Truth (1.2 m/s, 0.5). This is a proxy: the pad's box, not the K1 link mesh
+  (§8 is still the blocker for the mesh), and no leg above it.
+
+*Starts and seeds.* 5 seeds per case. Seed s draws the start as truth +
+(U[±0.3] m/s, U[±0.15]) from xorshift(s), with |offset| ≥ (0.1, 0.05) per
+coordinate, and seeds every render the arm makes. μ is clamped to
+[0.05, 1.2], vx₀ to [0.2, 3]. The error is the normalised distance
+e = √(((vx₀ − vx₀*)/0.3)² + ((μ − μ*)/0.15)²).
+
+*Arms.* Each arm gets the same live loss: L2 between its 4-spp render at θ
+and the target, summed over the 4 frames.
+- **G (pixel gradient).** `Chain::grad_linear_sec` (primary edge + interior
+  + secondary edge, phyz adjoint) on the live L2's adjoint, Adam with
+  per-coordinate steps lr = 0.04 × (0.3, 0.15) in normalised units,
+  β = (0.9, 0.999), lr halved every 15 iterations.
+- **C (CEM).** Population 12, 3 elites, Gaussian in normalised units
+  starting at σ = 0.5 around the start, mean and σ refitted to the elites
+  each generation with σ floored at 0.02. All 12 candidates of a generation
+  share one render seed (common random numbers).
+- **F (finite differences).** Central differences of the live L2,
+  h = (0.02 m/s, 0.01), both sides with one render seed, the same Adam as G.
+- **H (hybrid).** C for the first half of the budget, then G from C's mean,
+  with G's Adam started fresh.
+
+*Budget.* 120 wall seconds per run, this Mac (M-series, the only heavy job
+of this session while it runs; other sessions share the machine, so arms are
+interleaved per seed to share whatever load there is). Every loss or
+gradient evaluation is logged with its wall time and the arm's current
+estimate (G, F: the iterate; C: the mean; H: whichever is live). Target
+rendering and setup are not counted.
+
+*The bar.* For each case, E* = the median over seeds of the better of C's
+and F's error at 120 s. **The gradient wins a case** if G's median time to
+reach e ≤ E* is ≤ 60 s (half the compute). **It wins the bet** if it wins
+both cases. H is reported against the same E* but does not decide the bet.
+If G never reaches E* on a seed, that seed's time is ∞.
+
+*Amendment, before any scored run* (after an 8 s, one-seed smoke run of
+case B that exercised the harness, not scored). phyz's adjoint refuses a
+contact solve that stalls short of its 1e-12 tolerance (§7's fit stopped on
+this). `Plant::vjp` now retries such a rollout once running to the
+2000-iteration cap, then once at tolerance 1e-6; the retries' time counts
+against G and H. If all three refuse, G takes the Adam step with a zero
+gradient (the momentum carries it). The CEM arm in the smoke run managed
+~1 generation per second, the gradient ~1–2 iterations per second.
+
+*What a loss means.* If G does not win both cases, kosm's edge on contact is
+the sensor (a correct, portable, batched path-traced camera), not
+differentiability, and the docs say so.
+
+**Estimator, before the bet.** The slide's missing 90 % was irys's
+secondary edge term (phase 2f's `interior_with(.., Some(Secondary))`),
+which irys already had and kosm never called; no irys change was needed.
+Slide, last frame, 16 seeds:
+
+| | edge | interior | secondary | total | CD |
+|---|---|---|---|---|---|
+| ∂ℒ/∂x | +1.19 | 0 | −7.49 ± 1.1 | **−6.29 ± 1.1** | −5.75 ± 0.16 (z −0.5) |
+| ∂ℒ/∂z | +2.73 | 0 | +2.05 | +4.78 ± 0.4 | +6.81 ± 0.15 (z −4.7) |
+
+- z at rest is a one-sided kink (down cuts the floor, up opens a gap), so
+  CD averages two derivatives there. Lifted 1 mm the total agrees (z +1.6).
+  The chain barely needs it: z stays put while the box slides.
+- Chain (12 seeds): dℒ/dvx₀ −11.9 ± 12 vs CD −9.73 (z −0.19); dℒ/dμ
+  +14.8 ± 17 vs CD +11.7 (z +0.18). **Unbiased now, but the per-estimate
+  standard deviation is ~4× the signal**, almost all of it the secondary
+  term at one edge sample per vertex.
+
+**dvz₀ bias: probably the reference, still open.** `chain probe` on the
+ballistic box: the CD reference for ∂ℒ/∂z moves from −0.03 to +0.38 across
+k ∈ {8, 16, 32} and h ∈ {1e-3, 4e-3, 2e-2}, far outside its quoted
+errors (the k² grid points are fixed across seeds, so the seeds do not
+sample the quadrature error). At k = 32 it spans 0.31–0.38 against the
+estimator's 0.293. The 3σ "bias" sits inside the reference's own
+unquantified error; it is not shown to be the estimator.
+
+**Results** (2026-12-16, kosm `26aab79`, Mac, 5 seeds, 120 s each).
+e is the normalised parameter error; the start median e0 is 0.99.
+
+| case | E* | G e@120s | C | F | H | G t(e≤E*) | won? |
+|---|---|---|---|---|---|---|---|
+| A slide | 0.160 | 0.348 | 0.160 | 0.383 | **0.104** | ∞ on 5/5 | **no** |
+| B K1 pad | 0.494 | 0.490 | 0.494 | 0.522 | 0.681 | 18 s (3 of 5 seeds) | yes, nominally |
+
+**The gradient loses the bet.** It had to win both cases.
+- *A:* G never reached CEM's median error on any seed. CEM plus a gradient
+  finish (H) was best overall, but CEM did the work: H's error at the
+  switch was already 0.23.
+- *B is not evidence for the gradient.* No arm learned: every median sits
+  at half the start error, with two seeds per arm barely moving. The pad
+  stops within ~0.25 s, so most frames are static and μ is weakly
+  identifiable from them. G "wins" a race to E* = 0.49 that nobody finished.
+- No adjoint refusals at all in the scored runs, so the amendment never
+  fired.
+- Cost: G ran ~1 iteration/s, C ~0.6 generations/s (12 renders each), F
+  ~2–4 iterations/s.
+
+**What this says.** On a body touching the floor, kosm's pixel gradient is
+now *correct* (the shadow term was the gap) but too noisy to beat search
+at 4 spp and one secondary sample per vertex. Search did the work again,
+as in rung12. **kosm's edge, today, is the sensor (a correct, portable,
+batched path-traced camera), not differentiability.** What could change
+that is variance: more secondary samples per vertex, or a
+control-variate/antithetic pairing for the shadow term, rerun against a
+fresh pre-registration. Case B needs frames that cover the slide (shorter
+dt between frames or a lower μ) before it can rank anything.
