@@ -61,7 +61,12 @@ pub fn sh_cosine(n: [f64; 3]) -> [f32; SH] {
 /// else. Every probe reads irradiance `π · l` at every normal, which is the
 /// closed form a probe volume has to reproduce before it is worth baking one.
 pub fn uniform(origin: [f64; 3], spacing: f64, dims: [u32; 3], l: f32) -> ProbeVolume {
-    let spec = VolumeSpec { origin, spacing, dims, scene_per_metre: 1.0 };
+    let spec = VolumeSpec {
+        origin,
+        spacing,
+        dims,
+        scene_per_metre: 1.0,
+    };
     let mut v = ProbeVolume::zeros(&spec, vec![[0.0, 0.0, 1.0]]);
     // A constant radiance projects onto `Y₀₀` alone, at `l / Y₀₀`.
     let c0 = (l as f64 / sh_basis([0.0, 0.0, 1.0])[0]) as f32;
@@ -86,7 +91,12 @@ pub fn from_radiance(
     rays: usize,
     radiance: impl Fn([f64; 3], [f64; 3]) -> [f32; BANDS],
 ) -> ProbeVolume {
-    let spec = VolumeSpec { origin, spacing, dims, scene_per_metre: 1.0 };
+    let spec = VolumeSpec {
+        origin,
+        spacing,
+        dims,
+        scene_per_metre: 1.0,
+    };
     let mut v = ProbeVolume::zeros(&spec, vec![[0.0, 0.0, 1.0]]);
     let w = (4.0 * std::f64::consts::PI / rays as f64) as f32;
     for iz in 0..dims[2] {
@@ -122,7 +132,11 @@ pub fn fibonacci(k: usize, n: usize) -> [f64; 3] {
 
 fn unit(v: [f64; 3]) -> [f64; 3] {
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if n > 1e-12 { [v[0] / n, v[1] / n, v[2] / n] } else { [0.0, 0.0, 1.0] }
+    if n > 1e-12 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
 }
 
 #[cfg(test)]
@@ -149,7 +163,11 @@ mod tests {
             for b in 0..BANDS {
                 // a positive DC term, so the reconstructed radiance is mostly
                 // positive and the comparison is of a real light field
-                coeffs[c][b] = if c == 0 { 3.0 + next().abs() } else { 0.4 * next() };
+                coeffs[c][b] = if c == 0 {
+                    3.0 + next().abs()
+                } else {
+                    0.4 * next()
+                };
             }
         }
         let mut v = uniform([0.0; 3], 1.0, [1, 1, 1], 0.0);
@@ -232,7 +250,10 @@ mod tests {
         }
         let read = |x: f64| v.sample(0.0, [x, 0.0, 0.0], [0.0, 0.0, 1.0])[0] as f64;
         let h = 1e-4;
-        assert!((read(1.0 - h) - read(1.0 + h)).abs() < 1e-3, "a seam at the cell boundary");
+        assert!(
+            (read(1.0 - h) - read(1.0 + h)).abs() < 1e-3,
+            "a seam at the cell boundary"
+        );
         assert!((read(1.0) - 10.0 * std::f64::consts::PI).abs() < 1e-2);
         assert!(read(0.0).abs() < 1e-4 && read(2.0).abs() < 1e-4);
         assert!((read(0.5) - 5.0 * std::f64::consts::PI).abs() < 1e-2);
@@ -244,7 +265,11 @@ mod tests {
     #[test]
     fn a_split_sky_reads_the_way_up_it_is() {
         let v = from_radiance([0.0; 3], 1.0, [2, 2, 2], 4096, |_, d| {
-            if d[2] > 0.0 { [1.0; BANDS] } else { [0.0; BANDS] }
+            if d[2] > 0.0 {
+                [1.0; BANDS]
+            } else {
+                [0.0; BANDS]
+            }
         });
         let up = v.sample(0.0, [0.5, 0.5, 0.5], [0.0, 0.0, 1.0])[0] as f64;
         let down = v.sample(0.0, [0.5, 0.5, 0.5], [0.0, 0.0, -1.0])[0] as f64;

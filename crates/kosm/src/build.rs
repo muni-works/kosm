@@ -204,7 +204,8 @@ impl Built {
 
     /// A knob, or an error naming it.
     pub fn parameter(&self, name: &str) -> anyhow::Result<f64> {
-        self.param(name).ok_or_else(|| anyhow::anyhow!("the level has no `{name}`"))
+        self.param(name)
+            .ok_or_else(|| anyhow::anyhow!("the level has no `{name}`"))
     }
 
     pub fn parameter_or(&self, name: &str, default: f64) -> f64 {
@@ -227,7 +228,6 @@ impl Built {
         }
         run(self.recipe.closure.clone(), params)
     }
-
 }
 
 /// Author a world in Rust.
@@ -261,10 +261,19 @@ fn run(closure: Closure, params: Params) -> anyhow::Result<Built> {
 }
 
 fn finish(inner: Inner, recipe: Recipe) -> anyhow::Result<Built> {
-    let Inner { mut doc, params, bodies, .. } = inner;
+    let Inner {
+        mut doc,
+        params,
+        bodies,
+        ..
+    } = inner;
     doc.roots.clear();
     for body in &bodies {
-        doc.roots.push(SceneEntry { root: body.root, material: body.material.clone(), visible: None });
+        doc.roots.push(SceneEntry {
+            root: body.root,
+            material: body.material.clone(),
+            visible: None,
+        });
     }
 
     let mut built_bodies = Vec::new();
@@ -273,11 +282,20 @@ fn finish(inner: Inner, recipe: Recipe) -> anyhow::Result<Built> {
         // `decorative()` — is never walked for colliders: a decomposition it
         // would only warn about is a decomposition nobody asked for.
         let colliders = if body.drawn_only || !crate::materials::split(&body.material).0 {
-            Derived { colliders: Vec::new(), warnings: Vec::new(), notes: Vec::new(), removed: Vec::new() }
+            Derived {
+                colliders: Vec::new(),
+                warnings: Vec::new(),
+                notes: Vec::new(),
+                removed: Vec::new(),
+            }
         } else {
             let mut one = Document::new();
             one.nodes = doc.nodes.clone();
-            one.roots = vec![SceneEntry { root: body.root, material: body.material.clone(), visible: None }];
+            one.roots = vec![SceneEntry {
+                root: body.root,
+                material: body.material.clone(),
+                visible: None,
+            }];
             colliders_from_document(&one)?
         };
         built_bodies.push(BuiltBody {
@@ -285,22 +303,42 @@ fn finish(inner: Inner, recipe: Recipe) -> anyhow::Result<Built> {
             material: body.material.clone(),
             authored_substance: body.substance.clone(),
             mass: body.mass,
-            origin: [body.origin[0] * MM, body.origin[1] * MM, body.origin[2] * MM],
+            origin: [
+                body.origin[0] * MM,
+                body.origin[1] * MM,
+                body.origin[2] * MM,
+            ],
             root: body.root,
             colliders,
         });
     }
 
     let world = world_of(&built_bodies, &params);
-    let warnings = built_bodies.iter().flat_map(|b| b.colliders.warnings.iter().cloned()).collect();
-    let notes = built_bodies.iter().flat_map(|b| b.colliders.notes.iter().cloned()).collect();
-    Ok(Built { document: doc, params, bodies: built_bodies, world, warnings, notes, recipe })
+    let warnings = built_bodies
+        .iter()
+        .flat_map(|b| b.colliders.warnings.iter().cloned())
+        .collect();
+    let notes = built_bodies
+        .iter()
+        .flat_map(|b| b.colliders.notes.iter().cloned())
+        .collect();
+    Ok(Built {
+        document: doc,
+        params,
+        bodies: built_bodies,
+        world,
+        warnings,
+        notes,
+        recipe,
+    })
 }
 
 /// A phyz rig over the authored bodies: dynamic bodies free, static bodies
 /// fixed with the document's colliders on them.
 fn world_of(bodies: &[BuiltBody], params: &[Param]) -> World {
-    let mut mb = ModelBuilder::new().gravity(Vec3::new(0.0, 0.0, -GRAVITY)).dt(1e-3);
+    let mut mb = ModelBuilder::new()
+        .gravity(Vec3::new(0.0, 0.0, -GRAVITY))
+        .dt(1e-3);
     let static_inertia = SpatialInertia::new(1.0, Vec3::zeros(), Mat3::identity() * 0.01);
     for body in bodies {
         match body.mass {
@@ -309,7 +347,8 @@ fn world_of(bodies: &[BuiltBody], params: &[Param]) -> World {
                 mb = mb.add_free_body(&body.name, -1, SpatialTransform::identity(), i);
             }
             None => {
-                mb = mb.add_fixed_body(&body.name, -1, SpatialTransform::identity(), static_inertia);
+                mb =
+                    mb.add_fixed_body(&body.name, -1, SpatialTransform::identity(), static_inertia);
             }
         }
     }
@@ -351,10 +390,9 @@ fn world_of(bodies: &[BuiltBody], params: &[Param]) -> World {
             let s = b.substance();
             Material {
                 name: b.material.clone(),
-                albedo: s
-                    .as_ref()
-                    .map(|s| s.colour())
-                    .unwrap_or_else(|| crate::materials::colour(crate::materials::split(&b.material).1)),
+                albedo: s.as_ref().map(|s| s.colour()).unwrap_or_else(|| {
+                    crate::materials::colour(crate::materials::split(&b.material).1)
+                }),
                 roughness: s.as_ref().map(|s| s.roughness).unwrap_or(0.5),
                 metallic: s
                     .as_ref()
@@ -378,8 +416,16 @@ fn inertia_of(body: &BuiltBody, m: f64) -> SpatialInertia {
             Vec3::new(i, i, i)
         }
         Some(Geometry::Box { half_extents }) => {
-            let (x, y, z) = (2.0 * half_extents.x, 2.0 * half_extents.y, 2.0 * half_extents.z);
-            Vec3::new(m * (y * y + z * z) / 12.0, m * (x * x + z * z) / 12.0, m * (x * x + y * y) / 12.0)
+            let (x, y, z) = (
+                2.0 * half_extents.x,
+                2.0 * half_extents.y,
+                2.0 * half_extents.z,
+            );
+            Vec3::new(
+                m * (y * y + z * z) / 12.0,
+                m * (x * x + z * z) / 12.0,
+                m * (x * x + y * y) / 12.0,
+            )
         }
         Some(Geometry::Cylinder { radius, height }) => {
             let side = m * (3.0 * radius * radius + height * height) / 12.0;
@@ -452,7 +498,10 @@ impl Builder {
 
     fn shape(&self, op: CsgOp) -> Shape {
         let id = self.inner.borrow_mut().add(None, op);
-        Shape { inner: self.inner.clone(), id }
+        Shape {
+            inner: self.inner.clone(),
+            id,
+        }
     }
 
     /// vcad's cube: a corner at the origin, extending into +x +y +z.
@@ -467,28 +516,45 @@ impl Builder {
 
     /// Along +z, base at `z = 0`.
     pub fn cylinder(&self, radius: f64, height: f64) -> Shape {
-        self.shape(CsgOp::Cylinder { radius, height, segments: 0 })
+        self.shape(CsgOp::Cylinder {
+            radius,
+            height,
+            segments: 0,
+        })
     }
 
     /// Centred on the origin, axis along z.
     pub fn torus(&self, major_radius: f64, minor_radius: f64) -> Shape {
-        self.shape(CsgOp::Torus { major_radius, minor_radius, segments: 0 })
+        self.shape(CsgOp::Torus {
+            major_radius,
+            minor_radius,
+            segments: 0,
+        })
     }
 
     /// Centred on the origin.
     pub fn sphere(&self, radius: f64) -> Shape {
-        self.shape(CsgOp::Sphere { radius, segments: 0 })
+        self.shape(CsgOp::Sphere {
+            radius,
+            segments: 0,
+        })
     }
 
     /// Along +z, base at `z = 0`; `radius_top` of zero is a point.
     pub fn cone(&self, radius_bottom: f64, radius_top: f64, height: f64) -> Shape {
-        self.shape(CsgOp::Cone { radius_bottom, radius_top, height, segments: 0 })
+        self.shape(CsgOp::Cone {
+            radius_bottom,
+            radius_top,
+            height,
+            segments: 0,
+        })
     }
 
     /// The box spanning `[x0, x1] × [y0, y1] × [z0, z1]`. Two opposite
     /// corners, which is how a level usually knows where a thing goes.
     pub fn box_at(&self, x: [f64; 2], y: [f64; 2], z: [f64; 2]) -> Shape {
-        self.cube(x[1] - x[0], y[1] - y[0], z[1] - z[0]).at(x[0], y[0], z[0])
+        self.cube(x[1] - x[0], y[1] - y[0], z[1] - z[0])
+            .at(x[0], y[0], z[0])
     }
 
     /// A cylinder of radius `r` and length `l` lying along x, centred on the
@@ -514,7 +580,10 @@ impl Builder {
 
     /// Declare a body. Static and clay-grey until told otherwise.
     pub fn body(&self, name: &str) -> Body {
-        let root = self.inner.borrow_mut().add(Some(name.to_owned()), CsgOp::Empty);
+        let root = self
+            .inner
+            .borrow_mut()
+            .add(Some(name.to_owned()), CsgOp::Empty);
         let mut inner = self.inner.borrow_mut();
         inner.bodies.push(BodyDef {
             name: name.to_owned(),
@@ -527,7 +596,10 @@ impl Builder {
         });
         let index = inner.bodies.len() - 1;
         drop(inner);
-        Body { inner: self.inner.clone(), index }
+        Body {
+            inner: self.inner.clone(),
+            index,
+        }
     }
 }
 
@@ -542,7 +614,10 @@ impl Shape {
     fn wrap(self, op: impl FnOnce(NodeId) -> CsgOp) -> Shape {
         let op = op(self.id);
         let id = self.inner.borrow_mut().add(None, op);
-        Shape { inner: self.inner, id }
+        Shape {
+            inner: self.inner,
+            id,
+        }
     }
 
     /// Name this node — it is what a collider warning calls itself.
@@ -554,7 +629,10 @@ impl Shape {
     }
 
     pub fn translate(self, x: f64, y: f64, z: f64) -> Shape {
-        self.wrap(|child| CsgOp::Translate { child, offset: v3(x, y, z) })
+        self.wrap(|child| CsgOp::Translate {
+            child,
+            offset: v3(x, y, z),
+        })
     }
 
     /// `translate`, spelled the way a placement reads.
@@ -564,7 +642,10 @@ impl Shape {
 
     /// Euler XYZ, degrees: X first, then Y, then Z — vcad's convention.
     pub fn rotate(self, x: f64, y: f64, z: f64) -> Shape {
-        self.wrap(|child| CsgOp::Rotate { child, angles: v3(x, y, z) })
+        self.wrap(|child| CsgOp::Rotate {
+            child,
+            angles: v3(x, y, z),
+        })
     }
 
     pub fn rotate_x(self, deg: f64) -> Shape {
@@ -580,7 +661,10 @@ impl Shape {
     }
 
     pub fn scale(self, x: f64, y: f64, z: f64) -> Shape {
-        self.wrap(|child| CsgOp::Scale { child, factor: v3(x, y, z) })
+        self.wrap(|child| CsgOp::Scale {
+            child,
+            factor: v3(x, y, z),
+        })
     }
 
     pub fn union(self, other: Shape) -> Shape {
@@ -613,7 +697,13 @@ impl Shape {
 
     /// `count` copies including this one, sweeping `angle_deg` in total about
     /// the axis through `origin` along `axis`.
-    pub fn circular_pattern(self, origin: [f64; 3], axis: [f64; 3], count: u32, angle_deg: f64) -> Shape {
+    pub fn circular_pattern(
+        self,
+        origin: [f64; 3],
+        axis: [f64; 3],
+        count: u32,
+        angle_deg: f64,
+    ) -> Shape {
         self.wrap(|child| CsgOp::CircularPattern {
             child,
             axis_origin: v3(origin[0], origin[1], origin[2]),
@@ -662,7 +752,10 @@ impl Body {
     pub fn add(&self, shape: Shape) -> &Self {
         let right = shape.id;
         self.map_root(|inner, left| {
-            if matches!(inner.doc.nodes.get(&left).map(|n| &n.op), Some(CsgOp::Empty)) {
+            if matches!(
+                inner.doc.nodes.get(&left).map(|n| &n.op),
+                Some(CsgOp::Empty)
+            ) {
                 let name = inner.doc.nodes.get(&left).and_then(|n| n.name.clone());
                 if let Some(node) = inner.doc.nodes.get_mut(&right) {
                     node.name = name;
@@ -681,7 +774,9 @@ impl Body {
     }
 
     fn builder(&self) -> Builder {
-        Builder { inner: self.inner.clone() }
+        Builder {
+            inner: self.inner.clone(),
+        }
     }
 
     pub fn cube(&self, x: f64, y: f64, z: f64) -> &Self {
@@ -707,13 +802,29 @@ impl Body {
             self.inner.borrow_mut().bodies[self.index].origin = [x, y, z];
             self
         } else {
-            self.map_root(|inner, child| inner.add(None, CsgOp::Translate { child, offset: v3(x, y, z) }))
+            self.map_root(|inner, child| {
+                inner.add(
+                    None,
+                    CsgOp::Translate {
+                        child,
+                        offset: v3(x, y, z),
+                    },
+                )
+            })
         }
     }
 
     /// Euler XYZ, degrees.
     pub fn rotate(&self, x: f64, y: f64, z: f64) -> &Self {
-        self.map_root(|inner, child| inner.add(None, CsgOp::Rotate { child, angles: v3(x, y, z) }))
+        self.map_root(|inner, child| {
+            inner.add(
+                None,
+                CsgOp::Rotate {
+                    child,
+                    angles: v3(x, y, z),
+                },
+            )
+        })
     }
 
     pub fn rotate_x(&self, deg: f64) -> &Self {
@@ -729,7 +840,15 @@ impl Body {
     }
 
     pub fn scale(&self, x: f64, y: f64, z: f64) -> &Self {
-        self.map_root(|inner, child| inner.add(None, CsgOp::Scale { child, factor: v3(x, y, z) }))
+        self.map_root(|inner, child| {
+            inner.add(
+                None,
+                CsgOp::Scale {
+                    child,
+                    factor: v3(x, y, z),
+                },
+            )
+        })
     }
 
     /// The material name. [`crate::materials`] turns it into a colour, and
@@ -805,7 +924,10 @@ mod tests {
         assert_eq!(built.world.model().bodies.len(), 1);
         match &built.bodies[0].colliders.colliders[0].geometry {
             Geometry::Box { half_extents } => {
-                assert!((half_extents.x - 0.150).abs() < 1e-12, "millimetres cross once");
+                assert!(
+                    (half_extents.x - 0.150).abs() < 1e-12,
+                    "millimetres cross once"
+                );
                 assert!((half_extents.z - 0.005).abs() < 1e-12);
             }
             other => panic!("expected a box, got {other:?}"),
@@ -839,15 +961,26 @@ mod tests {
         })
         .expect("builds");
         let d = &built.bodies[0].colliders;
-        assert!(d.warnings.is_empty(), "should not have fallen back: {:?}", d.warnings);
-        assert!(d.colliders.len() >= 6, "expected a ring of pieces, got {}", d.colliders.len());
+        assert!(
+            d.warnings.is_empty(),
+            "should not have fallen back: {:?}",
+            d.warnings
+        );
+        assert!(
+            d.colliders.len() >= 6,
+            "expected a ring of pieces, got {}",
+            d.colliders.len()
+        );
         assert!(crate::colliders::verify_no_intrusion(d) < 1e-3);
     }
 
     #[test]
     fn a_pattern_is_a_union_of_copies() {
         let built = build(&Params::default(), |b| {
-            b.body("posts").add(b.cylinder(2.0, 10.0).linear_pattern([1.0, 0.0, 0.0], 4, 25.0));
+            b.body("posts").add(
+                b.cylinder(2.0, 10.0)
+                    .linear_pattern([1.0, 0.0, 0.0], 4, 25.0),
+            );
         })
         .expect("builds");
         assert_eq!(built.bodies[0].colliders.colliders.len(), 4);
@@ -856,7 +989,10 @@ mod tests {
     #[test]
     fn a_dynamic_body_starts_where_it_was_put() {
         let built = build(&Params::default(), |b| {
-            b.body("marble").sphere(8.0).dynamic(0.012).at(10.0, 0.0, 30.0);
+            b.body("marble")
+                .sphere(8.0)
+                .dynamic(0.012)
+                .at(10.0, 0.0, 30.0);
         })
         .expect("builds");
         let q = &built.world.state().q;

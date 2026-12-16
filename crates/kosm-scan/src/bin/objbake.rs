@@ -256,10 +256,16 @@ fn prop_mesh(name: &str) -> Result<TriMesh, MapError> {
     // survives meshing.
     let (solid, hi): (Solid, Vec3) = match name {
         "bucket" => (props::bucket(zero), Vec3::new(0.22, 0.22, 0.42)),
-        "plyo" => (props::plyo_box(zero, 0.508, 0.0), Vec3::new(0.45, 0.45, 0.56)),
+        "plyo" => (
+            props::plyo_box(zero, 0.508, 0.0),
+            Vec3::new(0.45, 0.45, 0.56),
+        ),
         "bench" => (props::bench(zero, 0.0), Vec3::new(0.75, 0.35, 0.50)),
         "mat" => (props::mat(zero, 0.6, 0.0), Vec3::new(0.35, 0.35, 0.06)),
-        "ladder" => (props::ladder_flat(zero, 1.8, 0.0), Vec3::new(1.0, 0.35, 0.08)),
+        "ladder" => (
+            props::ladder_flat(zero, 1.8, 0.0),
+            Vec3::new(1.0, 0.35, 0.08),
+        ),
         other => {
             return Err(MapError::Manifest(format!(
                 "unknown prop {other} — try bucket, plyo, bench, mat, or ladder"
@@ -267,7 +273,10 @@ fn prop_mesh(name: &str) -> Result<TriMesh, MapError> {
         }
     };
     let lo = Vec3::new(-hi.x, -hi.y, -0.03);
-    eprintln!("objbake: meshing the measured {name} at {} m cells...", props::GARAGE_CELL);
+    eprintln!(
+        "objbake: meshing the measured {name} at {} m cells...",
+        props::GARAGE_CELL
+    );
     let sdf = solid.bake(lo, hi, props::GARAGE_CELL);
     let soup = kosm_scan::FusedGrid::from_sdf(&sdf).extract_mesh();
     let soup: Vec<stl::SoupTri> = soup
@@ -542,15 +551,17 @@ fn run(args: Args) -> Result<(), MapError> {
             "objbake: splat cropped to {kept} of {total} gaussians ({:.1}%)",
             kept as f64 / total as f64 * 100.0
         );
-        splat_layer = Some(SplatLayer { path: "splat.ply".into() });
+        splat_layer = Some(SplatLayer {
+            path: "splat.ply".into(),
+        });
     }
 
     let manifest = ObjectManifest {
         name: name.clone(),
         splat: splat_layer,
-        visual: mesh
-            .as_ref()
-            .map(|_| VisualLayer { mesh: "mesh.stl".into() }),
+        visual: mesh.as_ref().map(|_| VisualLayer {
+            mesh: "mesh.stl".into(),
+        }),
         physics,
         rig: None,
         // The transform a renderer must apply to bring the *uncropped-frame*
@@ -587,7 +598,9 @@ fn run(args: Args) -> Result<(), MapError> {
         args.out.display(),
         format_args!("{:.3} m", obj.height()),
         obj.hulls.len(),
-        obj.splat_path().map(|_| ", splat present").unwrap_or_default()
+        obj.splat_path()
+            .map(|_| ", splat present")
+            .unwrap_or_default()
     );
     Ok(())
 }
@@ -616,7 +629,11 @@ fn inspect(args: &Args, mesh: Option<&TriMesh>) -> Result<(), MapError> {
     if let Some(m) = mesh {
         let (lo, hi, base) = bounds_and_base(&m.vertices);
         let holes = open_edges(m);
-        println!("mesh — {} triangles, up = {}", m.triangles.len(), args.up.manifest_name());
+        println!(
+            "mesh — {} triangles, up = {}",
+            m.triangles.len(),
+            args.up.manifest_name()
+        );
         println!("  bounds  {lo:?}");
         println!("       -> {hi:?}");
         println!("  base (1st pct of height)  {base:.4}");

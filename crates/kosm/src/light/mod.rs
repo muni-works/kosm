@@ -101,7 +101,12 @@ pub struct Receiver {
 impl Receiver {
     /// The marble's plate: the world's own axes, receiving at z = 0.
     pub fn plate() -> Self {
-        Self { origin: Vec3::zero(), normal: Vec3::z(), u: Vec3::x(), v: Vec3::y() }
+        Self {
+            origin: Vec3::zero(),
+            normal: Vec3::z(),
+            u: Vec3::x(),
+            v: Vec3::y(),
+        }
     }
 
     /// A world point in the receiver's coordinates.
@@ -121,7 +126,15 @@ pub fn trace<S: Scalar>(
     cells: usize,
     rays_per_band: usize,
 ) -> Caustic<S> {
-    trace_onto(lamp, shape, nd, Receiver::plate(), window, cells, rays_per_band)
+    trace_onto(
+        lamp,
+        shape,
+        nd,
+        Receiver::plate(),
+        window,
+        cells,
+        rays_per_band,
+    )
 }
 
 /// The same trace onto any receiving plane. The lamp and the glass are moved
@@ -140,8 +153,12 @@ pub fn trace_onto<S: Scalar>(
     rays_per_band: usize,
 ) -> Caustic<S> {
     let lift = |p: Vec3<f64>| Vec3::new(S::from_f64(p.x), S::from_f64(p.y), S::from_f64(p.z));
-    let shape =
-        &shape.to_frame(lift(receiver.origin), lift(receiver.u), lift(receiver.v), lift(receiver.normal));
+    let shape = &shape.to_frame(
+        lift(receiver.origin),
+        lift(receiver.u),
+        lift(receiver.v),
+        lift(receiver.normal),
+    );
     let lamp = receiver.point(lamp);
     let (centre_s, bound_s) = shape.bounds();
     // the window: `window` is the cell budget's extent; the grid is centred on
@@ -207,11 +224,19 @@ pub fn trace_onto<S: Scalar>(
     // internal reflection. Multiplying by a reciprocal on both scalars is the
     // same arithmetic on both, and it is what keeps the dual's real part the
     // `f64` answer to the bit.
-    let lamp_s = Vec3::new(S::from_f64(lamp.x), S::from_f64(lamp.y), S::from_f64(lamp.z));
+    let lamp_s = Vec3::new(
+        S::from_f64(lamp.x),
+        S::from_f64(lamp.y),
+        S::from_f64(lamp.z),
+    );
     let to = centre_s - lamp_s;
     let inv_dist = to.norm().recip();
     let axis = to * inv_dist;
-    let u = if axis.x.to_f64().abs() < 0.9 { Vec3::x() } else { Vec3::y() };
+    let u = if axis.x.to_f64().abs() < 0.9 {
+        Vec3::x()
+    } else {
+        Vec3::y()
+    };
     let across = axis.cross(&u);
     let e1 = across * across.norm().recip();
     let e2 = axis.cross(&e1);
@@ -233,8 +258,13 @@ pub fn trace_onto<S: Scalar>(
                 // a deterministic jitter per lattice cell trades the lattice's
                 // moiré for fine noise; the same jitter on every call keeps
                 // duals and finite differences on identical rays
-                let h = (i.wrapping_mul(73856093) ^ j.wrapping_mul(19349663) ^ b.wrapping_mul(83492791)) as u32;
-                let (jx, jy) = (((h & 0xffff) as f64 / 65535.0) - 0.5, (((h >> 16) & 0xffff) as f64 / 65535.0) - 0.5);
+                let h = (i.wrapping_mul(73856093)
+                    ^ j.wrapping_mul(19349663)
+                    ^ b.wrapping_mul(83492791)) as u32;
+                let (jx, jy) = (
+                    ((h & 0xffff) as f64 / 65535.0) - 0.5,
+                    (((h >> 16) & 0xffff) as f64 / 65535.0) - 0.5,
+                );
                 let a = (i as f64 + 0.5 + jx) / side as f64 * 2.0 - 1.0;
                 let c = (j as f64 + 0.5 + jy) / side as f64 * 2.0 - 1.0;
                 if a * a + c * c > 1.0 {
@@ -247,8 +277,11 @@ pub fn trace_onto<S: Scalar>(
                 // between them flips a grazing ray in or out of the glass.
                 // The dual's real part is the `f64` answer, and it is that
                 // exactly.
-                let d = axis * theta.cos() + (e1 * S::from_f64(phi.cos()) + e2 * S::from_f64(phi.sin())) * theta.sin();
-                let Some((t1, n1)) = shape.enter(lamp_s, d) else { continue };
+                let d = axis * theta.cos()
+                    + (e1 * S::from_f64(phi.cos()) + e2 * S::from_f64(phi.sin())) * theta.sin();
+                let Some((t1, n1)) = shape.enter(lamp_s, d) else {
+                    continue;
+                };
                 let p1 = lamp_s + d * t1;
                 // the feathered aperture: one over nearly all of the glass,
                 // smoothly to zero at the rim, so the sum is C¹ in whatever
@@ -259,12 +292,15 @@ pub fn trace_onto<S: Scalar>(
                 }
                 traced += 1;
                 caught += per_ray * rim;
-                let Some((d_in, cos_i, cos_t)) = crate::glass::refract(d, n1, S::ONE, n_glass) else {
+                let Some((d_in, cos_i, cos_t)) = crate::glass::refract(d, n1, S::ONE, n_glass)
+                else {
                     tir += 1;
                     continue;
                 };
                 let t_in = S::ONE - crate::glass::fresnel(S::ONE, n_glass, cos_i, cos_t);
-                let Some((p2, d_out, t_out)) = crate::glass::walk_inside(shape, p1, d_in, n_glass, S::ZERO, 8) else {
+                let Some((p2, d_out, t_out)) =
+                    crate::glass::walk_inside(shape, p1, d_in, n_glass, S::ZERO, 8)
+                else {
                     tir += 1;
                     continue;
                 };
@@ -288,24 +324,43 @@ pub fn trace_onto<S: Scalar>(
                     if ix < 0 || iy < 0 || ix >= cells as i64 || iy >= cells as i64 {
                         continue;
                     }
-                    let w = (if dx == 0 { S::ONE - wx } else { wx }) * (if dy == 0 { S::ONE - wy } else { wy });
+                    let w = (if dx == 0 { S::ONE - wx } else { wx })
+                        * (if dy == 0 { S::ONE - wy } else { wy });
                     e[b][iy as usize * cells + ix as usize] += power * w;
                 }
             }
         }
     }
-    Caustic { origin, cell, n: cells, e, traced, tir, outside, caught }
+    Caustic {
+        origin,
+        cell,
+        n: cells,
+        e,
+        traced,
+        tir,
+        outside,
+        caught,
+    }
 }
 
 /// Where the transmitted light lands on the plate: the 2nd..98th percentile
 /// box of hit points from a low-density f64 trace at the d line.
-fn landing_box(lamp: Vec3<f64>, shape: &crate::glass::Shape<impl Scalar>, nd: f64, rays: usize) -> ([f64; 2], [f64; 2]) {
+fn landing_box(
+    lamp: Vec3<f64>,
+    shape: &crate::glass::Shape<impl Scalar>,
+    nd: f64,
+    rays: usize,
+) -> ([f64; 2], [f64; 2]) {
     let shape = shape_f64(shape);
     let (centre, bound) = shape.bounds();
     let to = centre - lamp;
     let dist = to.norm();
     let axis = to / dist;
-    let u = if axis.x.abs() < 0.9 { Vec3::x() } else { Vec3::y() };
+    let u = if axis.x.abs() < 0.9 {
+        Vec3::x()
+    } else {
+        Vec3::y()
+    };
     let e1 = axis.cross(&u).normalize();
     let e2 = axis.cross(&e1);
     let ang = (bound / dist).min(0.999).asin();
@@ -322,10 +377,17 @@ fn landing_box(lamp: Vec3<f64>, shape: &crate::glass::Shape<impl Scalar>, nd: f6
             let theta = ang * (a * a + c * c).sqrt();
             let phi = c.atan2(a);
             let d = axis * theta.cos() + (e1 * phi.cos() + e2 * phi.sin()) * theta.sin();
-            let Some((t1, n1)) = shape.enter(lamp, d) else { continue };
+            let Some((t1, n1)) = shape.enter(lamp, d) else {
+                continue;
+            };
             let p1 = lamp + d * t1;
-            let Some((d_in, _, _)) = crate::glass::refract(d, n1, 1.0, n_glass) else { continue };
-            let Some((p2, d_out, _)) = crate::glass::walk_inside(&shape, p1, d_in, n_glass, 0.0, 8) else { continue };
+            let Some((d_in, _, _)) = crate::glass::refract(d, n1, 1.0, n_glass) else {
+                continue;
+            };
+            let Some((p2, d_out, _)) = crate::glass::walk_inside(&shape, p1, d_in, n_glass, 0.0, 8)
+            else {
+                continue;
+            };
             if d_out.z >= 0.0 {
                 continue;
             }
@@ -336,7 +398,10 @@ fn landing_box(lamp: Vec3<f64>, shape: &crate::glass::Shape<impl Scalar>, nd: f6
     }
     if xs.len() < 8 {
         let hit0 = lamp + to * (-lamp.z / to.z);
-        return ([hit0.x - 0.01, hit0.y - 0.01], [hit0.x + 0.01, hit0.y + 0.01]);
+        return (
+            [hit0.x - 0.01, hit0.y - 0.01],
+            [hit0.x + 0.01, hit0.y + 0.01],
+        );
     }
     xs.sort_by(|a, b| a.total_cmp(b));
     ys.sort_by(|a, b| a.total_cmp(b));
@@ -349,14 +414,30 @@ fn shape_f64<S: Scalar>(shape: &crate::glass::Shape<S>) -> crate::glass::Shape<f
     use crate::glass::Shape;
     let v = |p: Vec3<S>| Vec3::new(p.x.to_f64(), p.y.to_f64(), p.z.to_f64());
     match shape {
-        Shape::Sphere { centre, r } => Shape::Sphere { centre: v(*centre), r: r.to_f64() },
-        Shape::Convex { planes, centre, bound_r } => Shape::Convex {
+        Shape::Sphere { centre, r } => Shape::Sphere {
+            centre: v(*centre),
+            r: r.to_f64(),
+        },
+        Shape::Convex {
+            planes,
+            centre,
+            bound_r,
+        } => Shape::Convex {
             planes: planes.iter().map(|(n, d)| (v(*n), d.to_f64())).collect(),
             centre: v(*centre),
             bound_r: bound_r.to_f64(),
         },
-        Shape::Capsule { a, b, r } => Shape::Capsule { a: v(*a), b: v(*b), r: r.to_f64() },
-        Shape::Lens { c1, c2, r1, r2 } => Shape::Lens { c1: v(*c1), c2: v(*c2), r1: r1.to_f64(), r2: r2.to_f64() },
+        Shape::Capsule { a, b, r } => Shape::Capsule {
+            a: v(*a),
+            b: v(*b),
+            r: r.to_f64(),
+        },
+        Shape::Lens { c1, c2, r1, r2 } => Shape::Lens {
+            c1: v(*c1),
+            c2: v(*c2),
+            r1: r1.to_f64(),
+            r2: r2.to_f64(),
+        },
     }
 }
 
@@ -393,7 +474,8 @@ impl<S: Scalar> Caustic<S> {
         for iy in 0..self.n {
             for ix in 0..self.n {
                 let v = self.e[band][iy * self.n + ix];
-                let d2 = ((ix as f64 - half) * self.cell).powi(2) + ((iy as f64 - half) * self.cell).powi(2);
+                let d2 = ((ix as f64 - half) * self.cell).powi(2)
+                    + ((iy as f64 - half) * self.cell).powi(2);
                 m += v * S::from_f64(d2);
                 w += v;
             }
@@ -415,8 +497,21 @@ pub fn loss<S: Scalar>(c: &Caustic<S>, target: &Caustic<f64>) -> S {
 }
 
 /// ∂loss/∂nd by one dual pass.
-pub fn loss_grad(lamp: Vec3<f64>, shape: &crate::glass::Shape<f64>, nd: f64, target: &Caustic<f64>, rays: usize) -> (f64, f64) {
-    let c = trace::<Dual<f64>>(lamp, &crate::glass::to_dual(shape), Dual::new(nd, 1.0), target.cell * target.n as f64, target.n, rays);
+pub fn loss_grad(
+    lamp: Vec3<f64>,
+    shape: &crate::glass::Shape<f64>,
+    nd: f64,
+    target: &Caustic<f64>,
+    rays: usize,
+) -> (f64, f64) {
+    let c = trace::<Dual<f64>>(
+        lamp,
+        &crate::glass::to_dual(shape),
+        Dual::new(nd, 1.0),
+        target.cell * target.n as f64,
+        target.n,
+        rays,
+    );
     let l = loss(&c, target);
     (l.real, l.dual)
 }
@@ -436,7 +531,11 @@ pub fn image(c: &Caustic<f64>, gain: f64) -> image::RgbaImage {
             }
             let px = |v: f64| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
             // image y down; plate y up
-            img.put_pixel(ix as u32, (c.n - 1 - iy) as u32, image::Rgba([px(rgb[0]), px(rgb[1]), px(rgb[2]), 255]));
+            img.put_pixel(
+                ix as u32,
+                (c.n - 1 - iy) as u32,
+                image::Rgba([px(rgb[0]), px(rgb[1]), px(rgb[2]), 255]),
+            );
         }
     }
     img
@@ -458,7 +557,9 @@ pub fn composite(
     for y in 0..intr.height {
         for x in 0..intr.width {
             let (o, d) = crate::frame::primary_ray(pose, intr, x as f64 + 0.5, y as f64 + 0.5);
-            let Some(p) = scene.plate_point(o, d) else { continue };
+            let Some(p) = scene.plate_point(o, d) else {
+                continue;
+            };
             let pl = xf.world_to_body_point(phyz_math::Vec3::new(p.x, p.y, p.z));
             let gx = (pl.x - c.origin[0]) / c.cell - 0.5;
             let gy = (pl.y - c.origin[1]) / c.cell - 0.5;
@@ -511,7 +612,12 @@ mod tests {
     }
 
     fn wall() -> Receiver {
-        Receiver { origin: Vec3::zero(), normal: Vec3::x(), u: Vec3::y(), v: Vec3::z() }
+        Receiver {
+            origin: Vec3::zero(),
+            normal: Vec3::x(),
+            u: Vec3::y(),
+            v: Vec3::z(),
+        }
     }
 
     const ND: f64 = 1.5168;
@@ -525,20 +631,36 @@ mod tests {
         let flat = trace::<f64>(lamp, &Shape::Sphere { centre, r }, ND, WINDOW, CELLS, RAYS);
         let stood = trace_onto::<f64>(
             on_end(lamp),
-            &Shape::Sphere { centre: on_end(centre), r },
+            &Shape::Sphere {
+                centre: on_end(centre),
+                r,
+            },
             ND,
             wall(),
             WINDOW,
             CELLS,
             RAYS,
         );
-        assert!(flat.traced > 1_000, "the plate case traced {} rays", flat.traced);
+        assert!(
+            flat.traced > 1_000,
+            "the plate case traced {} rays",
+            flat.traced
+        );
         assert!(flat.total(2) > 0.0, "the plate case caught nothing");
-        assert_eq!((flat.n, flat.traced, flat.tir, flat.outside), (stood.n, stood.traced, stood.tir, stood.outside));
-        assert!((flat.origin[0] - stood.origin[0]).abs() < 1e-12 && (flat.origin[1] - stood.origin[1]).abs() < 1e-12);
+        assert_eq!(
+            (flat.n, flat.traced, flat.tir, flat.outside),
+            (stood.n, stood.traced, stood.tir, stood.outside)
+        );
+        assert!(
+            (flat.origin[0] - stood.origin[0]).abs() < 1e-12
+                && (flat.origin[1] - stood.origin[1]).abs() < 1e-12
+        );
         for b in 0..BANDS_LEN {
             for (f, s) in flat.e[b].iter().zip(&stood.e[b]) {
-                assert!((f - s).abs() <= 1e-12 * f.abs().max(1.0), "band {b}: {f} vs {s}");
+                assert!(
+                    (f - s).abs() <= 1e-12 * f.abs().max(1.0),
+                    "band {b}: {f} vs {s}"
+                );
             }
         }
     }
@@ -550,18 +672,44 @@ mod tests {
         let (lamp, centre, r) = (Vec3::new(0.0, 0.0, 0.4), Vec3::new(0.0, 0.0, 0.05), 0.0125);
         let (lamp, centre) = (on_end(lamp), on_end(centre));
         let total = |nd: f64| {
-            let c = trace_onto::<f64>(lamp, &Shape::Sphere { centre, r }, nd, wall(), WINDOW, CELLS, RAYS);
+            let c = trace_onto::<f64>(
+                lamp,
+                &Shape::Sphere { centre, r },
+                nd,
+                wall(),
+                WINDOW,
+                CELLS,
+                RAYS,
+            );
             (0..BANDS_LEN).map(|b| c.total(b)).sum::<f64>()
         };
         let shape = crate::glass::to_dual(&Shape::Sphere { centre, r });
-        let c = trace_onto::<Dual<f64>>(lamp, &shape, Dual::new(ND, 1.0), wall(), WINDOW, CELLS, RAYS);
-        let d: Dual<f64> = (0..BANDS_LEN).map(|b| c.total(b)).fold(Dual::constant(0.0), |a, v| a + v);
+        let c = trace_onto::<Dual<f64>>(
+            lamp,
+            &shape,
+            Dual::new(ND, 1.0),
+            wall(),
+            WINDOW,
+            CELLS,
+            RAYS,
+        );
+        let d: Dual<f64> = (0..BANDS_LEN)
+            .map(|b| c.total(b))
+            .fold(Dual::constant(0.0), |a, v| a + v);
         let h = 1e-5;
         let fd = (total(ND + h) - total(ND - h)) / (2.0 * h);
         // To the bit, even though the cone is aimed on `S` now: see the
         // reciprocals `trace_onto` builds its frame out of.
         let want = total(ND);
-        assert!(d.real == want, "the dual's real part is the f64 answer: {} vs {want}", d.real);
-        assert!((d.dual - fd).abs() < 1e-4 * fd.abs().max(1.0), "dual {} vs central differences {fd}", d.dual);
+        assert!(
+            d.real == want,
+            "the dual's real part is the f64 answer: {} vs {want}",
+            d.real
+        );
+        assert!(
+            (d.dual - fd).abs() < 1e-4 * fd.abs().max(1.0),
+            "dual {} vs central differences {fd}",
+            d.dual
+        );
     }
 }

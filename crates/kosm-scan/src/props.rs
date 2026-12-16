@@ -36,11 +36,25 @@ pub enum Solid {
     /// Ground half-space `z <= height`.
     Ground { height: f64 },
     /// Axis-aligned rounded box: `radius` rounds every edge (0 = sharp).
-    Box { center: Vec3, half: Vec3, radius: f64, yaw: f64 },
+    Box {
+        center: Vec3,
+        half: Vec3,
+        radius: f64,
+        yaw: f64,
+    },
     /// Z-axis cylinder.
-    Cylinder { center: Vec3, radius: f64, half_height: f64 },
+    Cylinder {
+        center: Vec3,
+        radius: f64,
+        half_height: f64,
+    },
     /// Truncated cone about z: `r_bottom` at `center.z - half_height`.
-    Frustum { center: Vec3, r_bottom: f64, r_top: f64, half_height: f64 },
+    Frustum {
+        center: Vec3,
+        r_bottom: f64,
+        r_top: f64,
+        half_height: f64,
+    },
     /// Capsule between two points.
     Capsule { a: Vec3, b: Vec3, radius: f64 },
     /// Union of solids (min).
@@ -54,7 +68,12 @@ impl Solid {
     pub fn distance(&self, p: Vec3) -> f64 {
         match self {
             Solid::Ground { height } => p.z - height,
-            Solid::Box { center, half, radius, yaw } => {
+            Solid::Box {
+                center,
+                half,
+                radius,
+                yaw,
+            } => {
                 let d = rotate_z(p - *center, -*yaw);
                 let q = Vec3::new(
                     d.x.abs() - (half.x - *radius),
@@ -65,14 +84,23 @@ impl Solid {
                 let inside = q.x.max(q.y).max(q.z).min(0.0);
                 outside + inside - *radius
             }
-            Solid::Cylinder { center, radius, half_height } => {
+            Solid::Cylinder {
+                center,
+                radius,
+                half_height,
+            } => {
                 let d = p - *center;
                 let radial = (d.x * d.x + d.y * d.y).sqrt() - *radius;
                 let axial = d.z.abs() - *half_height;
                 let outside = Vec3::new(radial.max(0.0), axial.max(0.0), 0.0).norm();
                 outside + radial.max(axial).min(0.0)
             }
-            Solid::Frustum { center, r_bottom, r_top, half_height } => {
+            Solid::Frustum {
+                center,
+                r_bottom,
+                r_top,
+                half_height,
+            } => {
                 // Exact enough for contact: interpolate the radius at this
                 // height, then treat as a cylinder locally. The taper on a
                 // bucket is ~3 degrees; the error is well under a cell.
@@ -105,16 +133,25 @@ impl Solid {
         let ny = (extent.y / cell).ceil() as usize + 1;
         let nz = (extent.z / cell).ceil() as usize + 1;
         let mut data = vec![0.0f32; nx * ny * nz];
-        data.par_chunks_mut(nx * ny).enumerate().for_each(|(k, slab)| {
-            let z = lo.z + k as f64 * cell;
-            for j in 0..ny {
-                let y = lo.y + j as f64 * cell;
-                for (i, out) in slab[j * nx..(j + 1) * nx].iter_mut().enumerate() {
-                    *out = self.distance(Vec3::new(lo.x + i as f64 * cell, y, z)) as f32;
+        data.par_chunks_mut(nx * ny)
+            .enumerate()
+            .for_each(|(k, slab)| {
+                let z = lo.z + k as f64 * cell;
+                for j in 0..ny {
+                    let y = lo.y + j as f64 * cell;
+                    for (i, out) in slab[j * nx..(j + 1) * nx].iter_mut().enumerate() {
+                        *out = self.distance(Vec3::new(lo.x + i as f64 * cell, y, z)) as f32;
+                    }
                 }
-            }
-        });
-        SdfGrid { origin: lo, cell, nx, ny, nz, data }
+            });
+        SdfGrid {
+            origin: lo,
+            cell,
+            nx,
+            ny,
+            nz,
+            data,
+        }
     }
 }
 
@@ -313,11 +350,7 @@ mod tests {
             plyo_box(Vec3::new(0.8, 0.0, 0.0), 0.508, 0.3),
             bucket(Vec3::new(-0.7, 0.4, 0.0)),
         ]);
-        let sdf = scene.bake(
-            Vec3::new(-1.5, -1.5, -0.2),
-            Vec3::new(1.5, 1.5, 1.0),
-            0.02,
-        );
+        let sdf = scene.bake(Vec3::new(-1.5, -1.5, -0.2), Vec3::new(1.5, 1.5, 1.0), 0.02);
         // Above the plyo box's top face (0.508 m) the field reads the gap.
         let d = sdf.sample(Vec3::new(0.8, 0.0, 0.558)).unwrap();
         assert!((d - 0.05).abs() < 0.03, "above plyo box: {d}");

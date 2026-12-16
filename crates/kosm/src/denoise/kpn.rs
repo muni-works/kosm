@@ -185,12 +185,19 @@ impl Conv {
         let bound = (6.0 / fan_in as f32).sqrt();
         let mut s = seed | 1;
         let mut next = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let u = ((s >> 11) as f64 / (1u64 << 53) as f64) as f32;
             (u * 2.0 - 1.0) * bound
         };
         let weight: Vec<f32> = (0..c_out * fan_in).map(|_| next()).collect();
-        Self { c_in, c_out, weight, bias: vec![0.0f32; c_out] }
+        Self {
+            c_in,
+            c_out,
+            weight,
+            bias: vec![0.0f32; c_out],
+        }
     }
 
     fn w(&self) -> &[f32] {
@@ -289,7 +296,10 @@ impl Kpn {
 
     /// Trainable scalars.
     pub fn parameters(&self) -> usize {
-        [&self.l1, &self.l2, &self.l3].iter().map(|c| c.weight.len() + c.bias.len()).sum::<usize>()
+        [&self.l1, &self.l2, &self.l3]
+            .iter()
+            .map(|c| c.weight.len() + c.bias.len())
+            .sum::<usize>()
             + VETO
     }
 
@@ -399,7 +409,10 @@ impl Kpn {
         count: &[f32],
     ) -> Vec<f32> {
         let n = w * h;
-        assert_eq!(w, h, "the reference forward is square-tiled; see filter_rect");
+        assert_eq!(
+            w, h,
+            "the reference forward is square-tiled; see filter_rect"
+        );
         let feat = features(n, mean, variance, normal, depth, albedo, id, count);
         let illum = illumination(n, mean, albedo);
         let act = self.forward(&feat, &illum, w);
@@ -463,7 +476,11 @@ impl Kpn {
         if vals.len() < me.parameters() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                format!("KPN weight file holds {} values, hidden {hidden} needs {}", vals.len(), me.parameters()),
+                format!(
+                    "KPN weight file holds {} values, hidden {hidden} needs {}",
+                    vals.len(),
+                    me.parameters()
+                ),
             ));
         }
         let n = me.parameters();
@@ -622,14 +639,24 @@ impl ParamInputs {
     }
 
     pub fn all(&self) -> [TensorId; 7] {
-        [self.w1, self.b1, self.w2, self.b2, self.w3, self.b3, self.veto]
+        [
+            self.w1, self.b1, self.w2, self.b2, self.w3, self.b3, self.veto,
+        ]
     }
 }
 
 impl Kpn {
     /// The seven parameter blocks, in [`ParamInputs`]' (and the file's) order.
     pub fn blocks(&self) -> [&[f32]; 7] {
-        [self.l1.w(), self.l1.b(), self.l2.w(), self.l2.b(), self.l3.w(), self.l3.b(), &self.veto]
+        [
+            self.l1.w(),
+            self.l1.b(),
+            self.l2.w(),
+            self.l2.b(),
+            self.l3.w(),
+            self.l3.b(),
+            &self.veto,
+        ]
     }
 }
 
@@ -674,7 +701,13 @@ fn pad_axis(g: &mut TensorGraph, x: TensorId, axis: usize, r: usize) -> TensorId
                 .collect(),
         },
     };
-    let mut args = vec![Arg { src: t, view: View::identity(rank, rank) }, read(r)];
+    let mut args = vec![
+        Arg {
+            src: t,
+            view: View::identity(rank, rank),
+        },
+        read(r),
+    ];
     let mut at = Vec::new();
     for j in (0..r).chain(s + r..s + 2 * r) {
         args.push(read(if j < r { j } else { j + 1 - s }));
@@ -731,32 +764,53 @@ fn conv(
     fy.coefs[ky] = 1;
     let mut fx = Form::unit(rank, x);
     fx.coefs[kx] = 1;
-    let xv = View { guard: true, forms: vec![Form::unit(rank, i), fy, fx] };
+    let xv = View {
+        guard: true,
+        forms: vec![Form::unit(rank, i), fy, fx],
+    };
     let z = g
-        .comp(&out, &[c_in, KS, KS], vec![pick(w, rank, &wp), Arg { src: xp, view: xv }], Some(Monoid::sum()), |v| {
-            vec![v[0] * v[1]]
-        })
+        .comp(
+            &out,
+            &[c_in, KS, KS],
+            vec![pick(w, rank, &wp), Arg { src: xp, view: xv }],
+            Some(Monoid::sum()),
+            |v| vec![v[0] * v[1]],
+        )
         .expect("conv");
     let r = no + 2;
     let bp: Vec<Option<usize>> = (0..no).map(Some).collect();
-    g.comp(&out, &[] as &[usize], vec![crate::ir::id(z, r, r), pick(b, r, &bp)], None, |v| {
-        let a = v[0] + v[1];
-        vec![if relu { a.max(lit(0.0)) } else { a }]
-    })
+    g.comp(
+        &out,
+        &[] as &[usize],
+        vec![crate::ir::id(z, r, r), pick(b, r, &bp)],
+        None,
+        |v| {
+            let a = v[0] + v[1];
+            vec![if relu { a.max(lit(0.0)) } else { a }]
+        },
+    )
     .expect("bias")
 }
 
 /// A read of a `[…, s+2r, s+2r]` padded tensor at tap `(ky, kx)` of point
 /// `(y, x)`: forms `y + ky` and `x + kx` on its last two axes, `lead` on the
 /// rest.
-fn tap_view(rank: usize, lead: Vec<Form>, (ky, kx): (usize, usize), (y, x): (usize, usize)) -> View {
+fn tap_view(
+    rank: usize,
+    lead: Vec<Form>,
+    (ky, kx): (usize, usize),
+    (y, x): (usize, usize),
+) -> View {
     let mut fy = Form::unit(rank, y);
     fy.coefs[ky] = 1;
     let mut fx = Form::unit(rank, x);
     fx.coefs[kx] = 1;
     let mut forms = lead;
     forms.extend([fy, fx]);
-    View { guard: false, forms }
+    View {
+        guard: false,
+        forms,
+    }
 }
 
 /// [`Kpn::forward`] as a graph: `feat` `[C_IN, s, s]` and `illum` `[3, s, s]`
@@ -787,26 +841,49 @@ pub fn forward_graph(
     let sp = s + 2 * r;
     let chan = |c: i64| Arg {
         src: ip,
-        view: View { guard: false, forms: vec![Form::constant(2, c), Form::unit(2, 0), Form::unit(2, 1)] },
+        view: View {
+            guard: false,
+            forms: vec![Form::constant(2, c), Form::unit(2, 0), Form::unit(2, 1)],
+        },
     };
     let lum = g
-        .comp(&[sp, sp], &[] as &[usize], vec![chan(0), chan(1), chan(2)], None, |v| {
-            vec![(lit(0.2126) * v[0] + lit(0.7152) * v[1] + lit(0.0722) * v[2]).max(lit(0.0))]
-        })
+        .comp(
+            &[sp, sp],
+            &[] as &[usize],
+            vec![chan(0), chan(1), chan(2)],
+            None,
+            |v| vec![(lit(0.2126) * v[0] + lit(0.7152) * v[1] + lit(0.0722) * v[2]).max(lit(0.0))],
+        )
         .expect("lum");
 
     // Σ over the 25 taps, per pixel: space (y, x, ky, kx).
     let total = g
-        .comp(&[s, s], &[TAPS, TAPS], vec![Arg { src: lum, view: tap_view(4, vec![], (2, 3), (0, 1)) }], Some(Monoid::sum()), |v| {
-            vec![v[0]]
-        })
+        .comp(
+            &[s, s],
+            &[TAPS, TAPS],
+            vec![Arg {
+                src: lum,
+                view: tap_view(4, vec![], (2, 3), (0, 1)),
+            }],
+            Some(Monoid::sum()),
+            |v| vec![v[0]],
+        )
         .expect("total");
 
     // Per tap, space (ky, kx, y, x): the gate and the clamp.
     let veto_tap_comp = |g: &mut TensorGraph, which: usize| {
-        let raw = |k: i64| Arg { src: p.veto, view: View { guard: false, forms: vec![Form::constant(4, k)] } };
+        let raw = |k: i64| Arg {
+            src: p.veto,
+            view: View {
+                guard: false,
+                forms: vec![Form::constant(4, k)],
+            },
+        };
         let args = vec![
-            Arg { src: lum, view: tap_view(4, vec![], (0, 1), (2, 3)) },
+            Arg {
+                src: lum,
+                view: tap_view(4, vec![], (0, 1), (2, 3)),
+            },
             pick(total, 4, &[Some(2), Some(3)]),
             raw(0),
             raw(1),
@@ -826,21 +903,35 @@ pub fn forward_graph(
     // Softmax over the taps, per pixel, times the gate; space (y, x, ky, kx)
     // for the reductions.
     let per_pixel = |g: &mut TensorGraph, x: TensorId, m: Monoid| {
-        g.comp(&[s, s], &[TAPS, TAPS], vec![pick(x, 4, &[Some(2), Some(3), Some(0), Some(1)])], Some(m), |v| vec![v[0]])
-            .expect("per pixel")
+        g.comp(
+            &[s, s],
+            &[TAPS, TAPS],
+            vec![pick(x, 4, &[Some(2), Some(3), Some(0), Some(1)])],
+            Some(m),
+            |v| vec![v[0]],
+        )
+        .expect("per pixel")
     };
     let m = per_pixel(g, z3, Monoid::max());
     let e = g
-        .comp(&[TAPS, TAPS, s, s], &[] as &[usize], vec![crate::ir::id(z3, 4, 4), pick(m, 4, &[Some(2), Some(3)])], None, |v| {
-            vec![(v[0] - v[1]).exp()]
-        })
+        .comp(
+            &[TAPS, TAPS, s, s],
+            &[] as &[usize],
+            vec![crate::ir::id(z3, 4, 4), pick(m, 4, &[Some(2), Some(3)])],
+            None,
+            |v| vec![(v[0] - v[1]).exp()],
+        )
         .expect("exp");
     let sum = per_pixel(g, e, Monoid::sum());
     let gated = g
         .comp(
             &[TAPS, TAPS, s, s],
             &[] as &[usize],
-            vec![crate::ir::id(e, 4, 4), pick(sum, 4, &[Some(2), Some(3)]), crate::ir::id(gate, 4, 4)],
+            vec![
+                crate::ir::id(e, 4, 4),
+                pick(sum, 4, &[Some(2), Some(3)]),
+                crate::ir::id(gate, 4, 4),
+            ],
             None,
             |v| vec![v[0] * v[1].recip() * v[2]],
         )
@@ -853,7 +944,10 @@ pub fn forward_graph(
         at(gated),
         pick(vsum, 5, &[Some(1), Some(2)]),
         at(clip),
-        Arg { src: ip, view: tap_view(5, vec![Form::unit(5, 0)], (3, 4), (1, 2)) },
+        Arg {
+            src: ip,
+            view: tap_view(5, vec![Form::unit(5, 0)], (3, 4), (1, 2)),
+        },
     ];
     g.comp(&[3, s, s], &[TAPS, TAPS], args, Some(Monoid::sum()), |v| {
         vec![v[0] * v[1].max(lit(1e-20)).recip() * v[2] * v[3]]
@@ -902,7 +996,10 @@ mod tests {
     /// stays the same size as its own derivative.
     fn projection(out: &[f32], tgt: &[f32]) -> f64 {
         // `tgt` doubles as the projection direction, recentred on zero
-        out.iter().zip(tgt).map(|(o, t)| ((t - 0.5) * o) as f64).sum()
+        out.iter()
+            .zip(tgt)
+            .map(|(o, t)| ((t - 0.5) * o) as f64)
+            .sum()
     }
 
     /// [`forward_graph`] under that projection, and its gradient with respect
@@ -918,7 +1015,13 @@ mod tests {
         let out = forward_graph(&mut g, &p, feat, illum, hidden, s);
         let at = |x| pick(x, 4, &[Some(1), Some(2), Some(3)]);
         let y = g
-            .comp(&[1usize], &[3, s, s], vec![at(out), at(dir)], Some(Monoid::sum()), |v| vec![v[0] * v[1]])
+            .comp(
+                &[1usize],
+                &[3, s, s],
+                vec![at(out), at(dir)],
+                Some(Monoid::sum()),
+                |v| vec![v[0] * v[1]],
+            )
             .unwrap();
         let mut outs = vec![y];
         outs.extend(g.backward(y, &p.all()).unwrap());
@@ -926,7 +1029,13 @@ mod tests {
         crate::ir::optimize(&g, &outs)
     }
 
-    fn run_projected(net: &Kpn, feat: &[f32], illum: &[f32], tgt: &[f32], s: usize) -> Vec<Vec<f64>> {
+    fn run_projected(
+        net: &Kpn,
+        feat: &[f32],
+        illum: &[f32],
+        tgt: &[f32],
+        s: usize,
+    ) -> Vec<Vec<f64>> {
         let (g, outs) = projected_graph(net.hidden, s);
         let wide = |v: &[f32]| v.iter().map(|&x| x as f64).collect::<Vec<f64>>();
         let dir: Vec<f32> = tgt.iter().map(|t| t - 0.5).collect();
@@ -949,7 +1058,10 @@ mod tests {
         let theirs = r.last().unwrap();
         for (i, (a, b)) in mine.iter().zip(theirs).enumerate() {
             let scale = (*a as f64).abs().max(b.abs()).max(1e-3);
-            assert!((*a as f64 - b).abs() / scale < 2e-5, "element {i}: reference {a}, graph {b}");
+            assert!(
+                (*a as f64 - b).abs() / scale < 2e-5,
+                "element {i}: reference {a}, graph {b}"
+            );
         }
     }
 
@@ -978,7 +1090,13 @@ mod tests {
         for li in 0..3 {
             let n_w = [&net.l1, &net.l2, &net.l3][li].weight.len();
             let dir: Vec<f32> = (0..n_w)
-                .map(|i| if (i * 2654435761 >> 7) & 1 == 0 { 1.0 } else { -1.0 })
+                .map(|i| {
+                    if (i * 2654435761 >> 7) & 1 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                })
                 .collect();
             // outputs: the projection, then w1 b1 w2 b2 w3 b3 veto
             let gw = &grads[1 + 2 * li];
@@ -1047,12 +1165,27 @@ mod tests {
         let s = 6;
         let (mut net, feat, illum, tgt) = toy(s);
         let grads = run_projected(&net, &feat, &illum, &tgt, s);
-        let sign = |i: usize| if (i * 40503 >> 5) & 1 == 0 { 1.0f32 } else { -1.0 };
+        let sign = |i: usize| {
+            if (i * 40503 >> 5) & 1 == 0 {
+                1.0f32
+            } else {
+                -1.0
+            }
+        };
         let ana: f64 = (0..3)
-            .map(|li| grads[2 + 2 * li].iter().enumerate().map(|(i, g)| g * sign(i + 97 * li) as f64).sum::<f64>())
+            .map(|li| {
+                grads[2 + 2 * li]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| g * sign(i + 97 * li) as f64)
+                    .sum::<f64>()
+            })
             .sum();
         let walk = |net: &mut Kpn, k: f32| {
-            for (li, c) in [&mut net.l1, &mut net.l2, &mut net.l3].into_iter().enumerate() {
+            for (li, c) in [&mut net.l1, &mut net.l2, &mut net.l3]
+                .into_iter()
+                .enumerate()
+            {
                 for (i, b) in c.bias.iter_mut().enumerate() {
                     *b += k * sign(i + 97 * li);
                 }
@@ -1076,13 +1209,18 @@ mod tests {
             let x = g.input(&[c, s, s]);
             let y = pad_clamp(&mut g, x, r);
             let (g, outs) = crate::ir::optimize(&g, &[y]);
-            let data: Vec<f32> = (0..c * s * s).map(|i| (i as f32 * 0.37).sin() * 3.0 + i as f32).collect();
+            let data: Vec<f32> = (0..c * s * s)
+                .map(|i| (i as f32 * 0.37).sin() * 3.0 + i as f32)
+                .collect();
             let sp = s + 2 * r;
             let mut want = vec![0.0f32; c * sp * sp];
             for ch in 0..c {
                 for py in 0..sp {
                     for px in 0..sp {
-                        let (sy, sx) = (clamp_i(py as i32 - r as i32, s), clamp_i(px as i32 - r as i32, s));
+                        let (sy, sx) = (
+                            clamp_i(py as i32 - r as i32, s),
+                            clamp_i(px as i32 - r as i32, s),
+                        );
                         want[(ch * sp + py) * sp + px] = data[(ch * s + sy) * s + sx];
                     }
                 }
@@ -1093,7 +1231,11 @@ mod tests {
             let mut native = crate::ir::Program::compile(&g, &outs, &[&data]);
             native.run();
             for (i, w) in want.iter().enumerate() {
-                assert_eq!(interp.read_f64(0)[i], *w as f64, "interp ({c},{s},{r}) at {i}");
+                assert_eq!(
+                    interp.read_f64(0)[i],
+                    *w as f64,
+                    "interp ({c},{s},{r}) at {i}"
+                );
                 assert_eq!(native.read(0)[i], *w, "native ({c},{s},{r}) at {i}");
             }
         }
@@ -1104,14 +1246,33 @@ mod tests {
     /// over black, and taps darker than their neighbourhood.
     #[test]
     fn the_graph_veto_is_the_renderer_veto() {
-        let raws = [kosm_render::neural::Veto::initial_raw(), [0.2, -0.4, -1.5], [9.0, 2.0, 6.0], [-3.0, 0.0, 0.0]];
+        let raws = [
+            kosm_render::neural::Veto::initial_raw(),
+            [0.2, -0.4, -1.5],
+            [9.0, 2.0, 6.0],
+            [-3.0, 0.0, 0.0],
+        ];
         for raw in raws {
             let theirs = kosm_render::neural::Veto::from_raw(raw);
-            for &(l, mu) in &[(0.5f32, 0.5f32), (40.0, 0.3), (1e4, 0.0), (0.0, 2.0), (0.01, 0.02), (3.0, 1.0), (1e6, 1e-3)] {
+            for &(l, mu) in &[
+                (0.5f32, 0.5f32),
+                (40.0, 0.3),
+                (1e4, 0.0),
+                (0.0, 2.0),
+                (0.01, 0.02),
+                (3.0, 1.0),
+                (1e6, 1e-3),
+            ] {
                 let (g0, c0) = theirs.tap(l, mu);
                 let (g1, c1) = veto_tap(raw, l, mu);
-                assert!((g0 - g1).abs() <= 1e-6 + 1e-5 * g0.abs(), "gate {raw:?} ({l},{mu}): {g0} vs {g1}");
-                assert!((c0 - c1).abs() <= 1e-6 + 1e-5 * c0.abs(), "clamp {raw:?} ({l},{mu}): {c0} vs {c1}");
+                assert!(
+                    (g0 - g1).abs() <= 1e-6 + 1e-5 * g0.abs(),
+                    "gate {raw:?} ({l},{mu}): {g0} vs {g1}"
+                );
+                assert!(
+                    (c0 - c1).abs() <= 1e-6 + 1e-5 * c0.abs(),
+                    "clamp {raw:?} ({l},{mu}): {c0} vs {c1}"
+                );
             }
         }
     }
@@ -1193,9 +1354,17 @@ mod tests {
         // both implementations happen to agree about.
         let count: Vec<f32> = (0..n).map(|p| 1.0 + (p % 31) as f32).collect();
         let id: Vec<f32> = (0..n)
-            .map(|p| if depth[p] > 0.0 { (1 + p % 5) as f32 } else { 0.0 })
+            .map(|p| {
+                if depth[p] > 0.0 {
+                    (1 + p % 5) as f32
+                } else {
+                    0.0
+                }
+            })
             .collect();
-        let mine = net.filter(s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count);
+        let mine = net.filter(
+            s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count,
+        );
         let ours = theirs.forward(
             s, s, &mean, &variance, &normal, &depth, &albedo, &id, &count,
         );

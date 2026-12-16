@@ -75,9 +75,13 @@ pub fn write_binary_stl(path: &Path, tris: &[[Vec3; 3]]) -> Result<(), MapError>
     let mut header = [0u8; 80];
     header[..12].copy_from_slice(b"ipse-map stl");
     f.write_all(&header).map_err(io)?;
-    f.write_all(&(tris.len() as u32).to_le_bytes()).map_err(io)?;
+    f.write_all(&(tris.len() as u32).to_le_bytes())
+        .map_err(io)?;
     for t in tris {
-        let n = (t[1] - t[0]).cross(t[2] - t[0]).try_normalize().unwrap_or(Vec3::zeros());
+        let n = (t[1] - t[0])
+            .cross(t[2] - t[0])
+            .try_normalize()
+            .unwrap_or(Vec3::zeros());
         for v in [n, t[0], t[1], t[2]] {
             for c in [v.x, v.y, v.z] {
                 f.write_all(&(c as f32).to_le_bytes()).map_err(io)?;
@@ -97,11 +101,16 @@ pub fn write_binary_stl(path: &Path, tris: &[[Vec3; 3]]) -> Result<(), MapError>
 pub fn sniff_splat_ply(path: &Path) -> Result<(), MapError> {
     let mut head = vec![0u8; 4096];
     let mut f = std::fs::File::open(path).map_err(|e| MapError::Io(path.to_path_buf(), e))?;
-    let n = f.read(&mut head).map_err(|e| MapError::Io(path.to_path_buf(), e))?;
+    let n = f
+        .read(&mut head)
+        .map_err(|e| MapError::Io(path.to_path_buf(), e))?;
     head.truncate(n);
     let text = String::from_utf8_lossy(&head);
     if !text.starts_with("ply") {
-        return Err(MapError::Format(path.to_path_buf(), "not a .ply file".into()));
+        return Err(MapError::Format(
+            path.to_path_buf(),
+            "not a .ply file".into(),
+        ));
     }
     if !text.contains("f_dc_0") {
         return Err(MapError::Format(
@@ -191,7 +200,10 @@ fn splat_header(bytes: &[u8], path: &Path) -> Result<SplatHeader, MapError> {
         let f: Vec<&str> = line.split_whitespace().collect();
         match f.as_slice() {
             ["format", kind, ..] if !kind.contains("little") => {
-                return Err(MapError::Format(path.to_path_buf(), format!("{kind} splat")));
+                return Err(MapError::Format(
+                    path.to_path_buf(),
+                    format!("{kind} splat"),
+                ));
             }
             ["element", name, n] => {
                 elements += 1;
@@ -231,7 +243,13 @@ fn splat_header(bytes: &[u8], path: &Path) -> Result<SplatHeader, MapError> {
     if count == 0 || stride == 0 || data_start + count * stride > bytes.len() {
         return Err(MapError::Format(path.to_path_buf(), "truncated".into()));
     }
-    Ok(SplatHeader { data_start, count, stride, xyz, elements })
+    Ok(SplatHeader {
+        data_start,
+        count,
+        stride,
+        xyz,
+        elements,
+    })
 }
 
 /// Copy a splat, keeping only the gaussians a predicate accepts.
@@ -260,7 +278,10 @@ pub fn crop_splat_ply(
     if h.elements > 1 {
         return Err(MapError::Format(
             src.to_path_buf(),
-            format!("{} elements — this crops single-element splats only", h.elements),
+            format!(
+                "{} elements — this crops single-element splats only",
+                h.elements
+            ),
         ));
     }
     let at = |o: usize| f32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);

@@ -20,7 +20,13 @@ fn out_dir() -> PathBuf {
 /// `N-BK7` -> `n_bk7`.
 fn slug(name: &str) -> String {
     name.chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -34,7 +40,10 @@ fn slug(name: &str) -> String {
 fn caustic(n_d: f64) -> light::Caustic<f64> {
     const R: f64 = 0.010;
     let lamp = Vec3::new(0.0, 0.0, 0.15);
-    let shape = glass::Shape::Sphere { centre: Vec3::new(0.0, 0.0, R), r: R };
+    let shape = glass::Shape::Sphere {
+        centre: Vec3::new(0.0, 0.0, R),
+        r: R,
+    };
     light::trace::<f64>(lamp, &shape, n_d, 0.02, 32, 20_000)
 }
 
@@ -55,7 +64,11 @@ fn n_d_is_recovered_from_a_caustic() {
     let start = truth.with_params(&[Param::new("N-BK7.n_d", 1.42)]);
     assert_eq!(start.n_d(), Some(1.42));
 
-    let fitted = start.fit(|m| light::loss(&caustic(m.n_d().unwrap()), &target), &["n_d"], 30);
+    let fitted = start.fit(
+        |m| light::loss(&caustic(m.n_d().unwrap()), &target),
+        &["n_d"],
+        30,
+    );
     let got = fitted.n_d().expect("still a dielectric");
     println!("fit    n_d {:.4} -> {got:.4} (true {n_true})", 1.42);
     assert!(
@@ -72,7 +85,11 @@ fn n_d_is_recovered_from_a_caustic() {
     assert!(fitted.pbr().sellmeier.is_some());
 
     // And a fit that starts at the answer stays there.
-    let held = truth.fit(|m| light::loss(&caustic(m.n_d().unwrap()), &target), &["n_d"], 5);
+    let held = truth.fit(
+        |m| light::loss(&caustic(m.n_d().unwrap()), &target),
+        &["n_d"],
+        5,
+    );
     assert!((held.n_d().unwrap() - n_true).abs() < 1e-6);
 }
 
@@ -89,8 +106,16 @@ fn sheet(name: &str) -> (Material, kosm::material::Datasheet) {
         m.young,
         m.friction,
         m.restitution,
-        sheet.bounce.iter().map(|b| (b.ratio * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
-        sheet.ring_hz.iter().map(|h| (h / 1000.0).round()).collect::<Vec<_>>(),
+        sheet
+            .bounce
+            .iter()
+            .map(|b| (b.ratio * 1000.0).round() / 1000.0)
+            .collect::<Vec<_>>(),
+        sheet
+            .ring_hz
+            .iter()
+            .map(|h| (h / 1000.0).round())
+            .collect::<Vec<_>>(),
         dir.display()
     );
     (m, sheet)
@@ -156,11 +181,19 @@ fn a_built_body_knows_what_it_is_made_of() -> anyhow::Result<()> {
     let bronze = material::named("bell bronze").expect("bell bronze");
     let by_value = bronze.clone();
     let built = build(&Params::default(), move |b| {
-        b.body("plate").material("granite").boxed(300.0, 300.0, 20.0);
-        b.body("bell").substance(&by_value).sphere(30.0).dynamic(1.0).at(0.0, 0.0, 100.0);
+        b.body("plate")
+            .material("granite")
+            .boxed(300.0, 300.0, 20.0);
+        b.body("bell")
+            .substance(&by_value)
+            .sphere(30.0)
+            .dynamic(1.0)
+            .at(0.0, 0.0, 100.0);
     })?;
 
-    let plate = built.bodies[0].substance().expect("granite is in the library");
+    let plate = built.bodies[0]
+        .substance()
+        .expect("granite is in the library");
     assert_eq!(plate.name, "granite");
     assert!(plate.contact().friction > 0.6);
 
@@ -173,7 +206,11 @@ fn a_built_body_knows_what_it_is_made_of() -> anyhow::Result<()> {
 
     // A substance the library has never heard of still comes back, because the
     // author had it.
-    let invented = Material { name: "unobtainium".into(), density: 42.0, ..Material::default() };
+    let invented = Material {
+        name: "unobtainium".into(),
+        density: 42.0,
+        ..Material::default()
+    };
     let odd = invented.clone();
     let built = build(&Params::default(), move |b| {
         b.body("ingot").substance(&odd).boxed(20.0, 20.0, 20.0);

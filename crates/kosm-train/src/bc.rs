@@ -39,7 +39,12 @@ pub struct BcFit {
 
 impl Default for BcFit {
     fn default() -> Self {
-        Self { epochs: 40, lr: 1e-3, minibatch: 512, seed: 0xBC0F }
+        Self {
+            epochs: 40,
+            lr: 1e-3,
+            minibatch: 512,
+            seed: 0xBC0F,
+        }
     }
 }
 
@@ -93,7 +98,11 @@ impl ActStats {
     }
 
     fn standardize(&self, act: &[f64], d: usize) -> f64 {
-        if self.std[d] == 0.0 { 0.0 } else { (act[d] - self.mean[d]) / self.std[d] }
+        if self.std[d] == 0.0 {
+            0.0
+        } else {
+            (act[d] - self.mean[d]) / self.std[d]
+        }
     }
 
     /// Fold `y -> mean + std * y` into the network's linear output layer, so
@@ -191,7 +200,9 @@ pub fn fit_net(net: &mut Mlp, act_dim: usize, samples: &[BcSample], fit: BcFit) 
             program.write_f64(IN_WT, &wt);
             MlpVars::write(&mut program, IN_NET, net);
             program.run();
-            let grad: Vec<f64> = (OUT_GRAD..OUT_GRAD + 6).flat_map(|i| program.read_f64(i)).collect();
+            let grad: Vec<f64> = (OUT_GRAD..OUT_GRAD + 6)
+                .flat_map(|i| program.read_f64(i))
+                .collect();
             let mut w = net.to_flat();
             opt.step(&mut w, &grad);
             net.set_flat(&w);
@@ -228,19 +239,36 @@ pub(crate) fn mse_graph(b: usize, dims: (usize, usize, usize)) -> (TensorGraph, 
     let out = mlp(&mut g, x, p, b, dims);
     // `[1] ⊕ [B, act]`: rows and action dims both ride reduce coordinates.
     let args = |extra: TensorId, picks: &[Option<usize>]| {
-        vec![pick(out, 3, &[Some(1), Some(2)]), pick(y, 3, &[Some(1), Some(2)]), pick(wt, 3, &[Some(1)]), pick(extra, 3, picks)]
+        vec![
+            pick(out, 3, &[Some(1), Some(2)]),
+            pick(y, 3, &[Some(1), Some(2)]),
+            pick(wt, 3, &[Some(1)]),
+            pick(extra, 3, picks),
+        ]
     };
     let loss = g
-        .comp(&[1usize], &[b, o], args(wt, &[Some(1)]), Some(Monoid::sum()), |v| {
-            let e = v[0] - v[1];
-            vec![v[2] * e * e]
-        })
+        .comp(
+            &[1usize],
+            &[b, o],
+            args(wt, &[Some(1)]),
+            Some(Monoid::sum()),
+            |v| {
+                let e = v[0] - v[1];
+                vec![v[2] * e * e]
+            },
+        )
         .expect("mse");
     let report = g
-        .comp(&[1usize], &[b, o], args(var, &[Some(2)]), Some(Monoid::sum()), |v| {
-            let e = v[0] - v[1];
-            vec![v[2] * e * e * v[3]]
-        })
+        .comp(
+            &[1usize],
+            &[b, o],
+            args(var, &[Some(2)]),
+            Some(Monoid::sum()),
+            |v| {
+                let e = v[0] - v[1];
+                vec![v[2] * e * e * v[3]]
+            },
+        )
         .expect("report");
     let grads = g.backward(loss, &p.0).expect("backward");
     let mut outs = vec![loss, report];
@@ -261,10 +289,7 @@ mod tests {
         let samples: Vec<BcSample> = (0..1024)
             .map(|_| {
                 let o = vec![rng.normal(), rng.normal(), rng.normal()];
-                let act = vec![
-                    0.004 * o[0] - 0.002 * o[1],
-                    0.001 * o[1] + 0.003 * o[2],
-                ];
+                let act = vec![0.004 * o[0] - 0.002 * o[1], 0.001 * o[1] + 0.003 * o[2]];
                 BcSample { obs: o, act }
             })
             .collect();
@@ -273,9 +298,18 @@ mod tests {
         let losses = fit_actor(
             &mut actor,
             &samples,
-            BcFit { epochs: 300, lr: 5e-3, minibatch: 256, seed: 1 },
+            BcFit {
+                epochs: 300,
+                lr: 5e-3,
+                minibatch: 256,
+                seed: 1,
+            },
         );
-        eprintln!("bc: loss {:.4e} -> {:.4e}", losses[0], losses[losses.len() - 1]);
+        eprintln!(
+            "bc: loss {:.4e} -> {:.4e}",
+            losses[0],
+            losses[losses.len() - 1]
+        );
         assert!(
             losses[losses.len() - 1] < losses[0] * 0.05,
             "loss barely moved: {:.3e} -> {:.3e}",

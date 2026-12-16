@@ -155,8 +155,11 @@ impl Provenance {
     /// Returns `None` when nothing was refereed, which is a different thing
     /// from a score of zero and must be shown as such.
     pub fn refereed_mean(&self) -> Option<f64> {
-        let refereed: Vec<&Score> =
-            self.held_out.iter().filter(|s| s.engine.is_referee()).collect();
+        let refereed: Vec<&Score> = self
+            .held_out
+            .iter()
+            .filter(|s| s.engine.is_referee())
+            .collect();
         if refereed.is_empty() {
             return None;
         }
@@ -204,7 +207,11 @@ impl Band {
     }
 
     pub fn width(&self) -> f64 {
-        if self.is_empty() { 0.0 } else { self.max - self.min }
+        if self.is_empty() {
+            0.0
+        } else {
+            self.max - self.min
+        }
     }
 
     /// Whether `v` lies inside, with an absolute slack on each end.
@@ -417,8 +424,7 @@ mod tests {
         let quadruped = vec!["left_hip_pitch".to_string(), "left_knee".to_string()];
         let missing = pack().missing_roles(&quadruped);
         assert_eq!(missing, vec!["right_ankle_roll".to_string()]);
-        let humanoid: Vec<String> =
-            pack().roles.iter().map(|r| r.role.clone()).collect();
+        let humanoid: Vec<String> = pack().roles.iter().map(|r| r.role.clone()).collect();
         assert!(pack().missing_roles(&humanoid).is_empty());
     }
 
@@ -430,13 +436,27 @@ mod tests {
             role: "stand".into(),
             body: pack(),
             held_out: vec![
-                Score { condition: "chocked".into(), value: 9000.0, survived: true, engine: Engine::Gpu },
-                Score { condition: "free".into(), value: 1000.0, survived: true, engine: Engine::Cpu },
+                Score {
+                    condition: "chocked".into(),
+                    value: 9000.0,
+                    survived: true,
+                    engine: Engine::Gpu,
+                },
+                Score {
+                    condition: "free".into(),
+                    value: 1000.0,
+                    survived: true,
+                    engine: Engine::Cpu,
+                },
             ],
             parent: None,
             rev: "abc123".into(),
         };
-        assert_eq!(p.refereed_mean(), Some(1000.0), "a GPU score reached the headline");
+        assert_eq!(
+            p.refereed_mean(),
+            Some(1000.0),
+            "a GPU score reached the headline"
+        );
         assert_eq!(p.refereed_survivals(), 1);
     }
 
@@ -456,7 +476,10 @@ mod tests {
             parent: None,
             rev: "abc123".into(),
         };
-        assert!(p.refereed_mean().is_none(), "a GPU-only run reported a score");
+        assert!(
+            p.refereed_mean().is_none(),
+            "a GPU-only run reported a score"
+        );
     }
 
     fn walk_entry() -> LedgerEntry {
@@ -491,10 +514,15 @@ mod tests {
     #[test]
     fn the_ledger_resolves_a_role_on_a_body() {
         let ledger = Ledger::new(vec![walk_entry()]);
-        let e = ledger.resolve("walk", "k1").expect("walk/k1 did not resolve");
+        let e = ledger
+            .resolve("walk", "k1")
+            .expect("walk/k1 did not resolve");
         assert_eq!(e.id, "k1/walk");
         assert_eq!(e.robot(), "k1");
-        assert!(e.entry_set("stand").is_some(), "no measured stand entry set");
+        assert!(
+            e.entry_set("stand").is_some(),
+            "no measured stand entry set"
+        );
         assert_eq!(ledger.roles_for("k1"), vec!["walk".to_string()]);
     }
 
@@ -503,8 +531,14 @@ mod tests {
     #[test]
     fn an_unbuilt_body_resolves_to_none() {
         let ledger = Ledger::new(vec![walk_entry()]);
-        assert!(ledger.resolve("walk", "g1").is_none(), "g1 borrowed k1's walk");
-        assert!(ledger.resolve("step_up", "k1").is_none(), "an untrained edge resolved");
+        assert!(
+            ledger.resolve("walk", "g1").is_none(),
+            "g1 borrowed k1's walk"
+        );
+        assert!(
+            ledger.resolve("step_up", "k1").is_none(),
+            "an untrained edge resolved"
+        );
         assert!(ledger.roles_for("g1").is_empty());
         assert_eq!(ledger.robots(), vec!["k1".to_string()]);
     }
@@ -514,7 +548,11 @@ mod tests {
     fn the_entry_set_names_what_left_it() {
         let e = walk_entry();
         let entry = e.entry_set("stand").unwrap();
-        assert!(entry.posture_violations(&[("left_knee".into(), 0.11)], 0.0).is_empty());
+        assert!(
+            entry
+                .posture_violations(&[("left_knee".into(), 0.11)], 0.0)
+                .is_empty()
+        );
         let v = entry.posture_violations(&[("left_knee".into(), 0.4)], 0.0);
         assert_eq!(v.len(), 1);
         assert!(v[0].starts_with("left_knee"), "{v:?}");

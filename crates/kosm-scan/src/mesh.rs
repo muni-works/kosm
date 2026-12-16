@@ -122,7 +122,11 @@ impl TriMesh {
         if dist == 0.0 {
             return 0.0;
         }
-        let sign = if delta.dot(hit.pseudonormal) >= 0.0 { 1.0 } else { -1.0 };
+        let sign = if delta.dot(hit.pseudonormal) >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
         sign * dist
     }
 
@@ -279,7 +283,9 @@ impl Bvh {
         let mut nodes = Vec::new();
         if !triangles.is_empty() {
             let len = tris.len();
-            Self::build_node(vertices, triangles, &centroids, &mut tris, 0, len, &mut nodes);
+            Self::build_node(
+                vertices, triangles, &centroids, &mut tris, 0, len, &mut nodes,
+            );
         }
         Bvh { nodes, tris }
     }
@@ -302,7 +308,13 @@ impl Bvh {
             }
         }
         let idx = nodes.len();
-        nodes.push(BvhNode { lo, hi, left: usize::MAX, right: start, count: end - start });
+        nodes.push(BvhNode {
+            lo,
+            hi,
+            left: usize::MAX,
+            right: start,
+            count: end - start,
+        });
 
         if end - start > LEAF_SIZE {
             let extent = hi - lo;
@@ -439,7 +451,8 @@ pub fn sphere_soup(centre: Vec3, radius: f64, rings: usize, segments: usize) -> 
     out
 }
 
-#[cfg(test)]#[cfg(test)]
+#[cfg(test)]
+#[cfg(test)]
 pub mod tests {
     use super::*;
 

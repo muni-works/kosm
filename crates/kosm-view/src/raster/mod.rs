@@ -157,7 +157,11 @@ impl Instance {
         m[12] = t[0] as f32;
         m[13] = t[1] as f32;
         m[14] = t[2] as f32;
-        Self { model: m, material, ..Self::default() }
+        Self {
+            model: m,
+            material,
+            ..Self::default()
+        }
     }
 
     /// An instance from a row-major 4×4 in **millimetres** — which is the
@@ -174,7 +178,11 @@ impl Instance {
         for k in [12usize, 13, 14] {
             m[k] *= 1e-3;
         }
-        Self { model: m, material, ..Self::default() }
+        Self {
+            model: m,
+            material,
+            ..Self::default()
+        }
     }
 
     pub fn with_kind(mut self, kind: Kind) -> Self {
@@ -247,14 +255,23 @@ impl Mesh {
         };
         let mut vertices = Vec::with_capacity(indices.len());
         for i in indices {
-            let Some(p) = positions.get(*i as usize) else { continue };
+            let Some(p) = positions.get(*i as usize) else {
+                continue;
+            };
             let n = normals.get(*i as usize).copied().unwrap_or([0.0, 0.0, 1.0]);
             vertices.push(Vertex {
-                pos: [(p[0] * scale) as f32, (p[1] * scale) as f32, (p[2] * scale) as f32],
+                pos: [
+                    (p[0] * scale) as f32,
+                    (p[1] * scale) as f32,
+                    (p[2] * scale) as f32,
+                ],
                 nrm: [n[0] as f32, n[1] as f32, n[2] as f32],
             });
         }
-        Self { vertices, instances: Vec::new() }
+        Self {
+            vertices,
+            instances: Vec::new(),
+        }
     }
 
     /// How many triangles it draws.
@@ -302,7 +319,11 @@ pub fn smooth_normals(positions: &[[f64; 3]], indices: &[u32]) -> Vec<[f64; 3]> 
         .map(|p| {
             let n = sum.get(&key(p)).copied().unwrap_or([0.0, 0.0, 1.0]);
             let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-            if l > 1e-12 { [n[0] / l, n[1] / l, n[2] / l] } else { [0.0, 0.0, 1.0] }
+            if l > 1e-12 {
+                [n[0] / l, n[1] / l, n[2] / l]
+            } else {
+                [0.0, 0.0, 1.0]
+            }
         })
         .collect()
 }
@@ -403,21 +424,29 @@ impl CausticQuad {
         // tier's whole frame budget; the estimates do not talk to each other,
         // so it is a `par_chunks_mut` and nothing else.
         if !map.is_empty() {
-            data.par_chunks_mut(res.0 as usize * 3).enumerate().for_each(|(j, row)| {
-                let tv = (j as f64 + 0.5) / res.1 as f64;
-                for i in 0..res.0 as usize {
-                    let tu = (i as f64 + 0.5) / res.0 as f64;
-                    let p = kosm_render::math::Point3::new(
-                        origin[0] + u[0] * tu + v[0] * tv,
-                        origin[1] + u[1] * tu + v[1] * tv,
-                        origin[2] + u[2] * tu + v[2] * tv,
-                    );
-                    let e = map.irradiance(p, kosm_render::math::Vec3::new(n[0], n[1], n[2]));
-                    row[i * 3..i * 3 + 3].copy_from_slice(&e);
-                }
-            });
+            data.par_chunks_mut(res.0 as usize * 3)
+                .enumerate()
+                .for_each(|(j, row)| {
+                    let tv = (j as f64 + 0.5) / res.1 as f64;
+                    for i in 0..res.0 as usize {
+                        let tu = (i as f64 + 0.5) / res.0 as f64;
+                        let p = kosm_render::math::Point3::new(
+                            origin[0] + u[0] * tu + v[0] * tv,
+                            origin[1] + u[1] * tu + v[1] * tv,
+                            origin[2] + u[2] * tu + v[2] * tv,
+                        );
+                        let e = map.irradiance(p, kosm_render::math::Vec3::new(n[0], n[1], n[2]));
+                        row[i * 3..i * 3 + 3].copy_from_slice(&e);
+                    }
+                });
         }
-        Self { origin, u, v, res, data }
+        Self {
+            origin,
+            u,
+            v,
+            res,
+            data,
+        }
     }
 
     /// The plane's unit normal.
@@ -428,7 +457,11 @@ impl CausticQuad {
 
 fn unit(v: [f64; 3]) -> [f64; 3] {
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if n > 1e-12 { [v[0] / n, v[1] / n, v[2] / n] } else { [0.0, 0.0, 1.0] }
+    if n > 1e-12 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
 }
 
 /// The world box a probe lattice covers: the corner of cell `(0,0,0)` and the
@@ -521,7 +554,11 @@ mod tests {
     #[test]
     fn a_rigid_instance_puts_the_axes_in_the_columns() {
         // a quarter turn about +z: the object's +x is the world's +y
-        let i = Instance::rigid([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], [1.0, 2.0, 3.0], 7);
+        let i = Instance::rigid(
+            [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            [1.0, 2.0, 3.0],
+            7,
+        );
         assert_eq!(&i.model[0..3], &[0.0, 1.0, 0.0]);
         assert_eq!(&i.model[4..7], &[-1.0, 0.0, 0.0]);
         assert_eq!(i.origin(), [1.0, 2.0, 3.0]);
@@ -551,10 +588,18 @@ mod tests {
     /// shared edge of two triangles gets one normal and not two.
     #[test]
     fn smooth_normals_weld_a_shared_edge() {
-        let p = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        let p = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ];
         let n = smooth_normals(&p, &[0, 1, 2, 0, 2, 3]);
         for v in &n {
-            assert!((v[2] - 1.0).abs() < 1e-9, "a flat square points up, not {v:?}");
+            assert!(
+                (v[2] - 1.0).abs() < 1e-9,
+                "a flat square points up, not {v:?}"
+            );
         }
     }
 

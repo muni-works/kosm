@@ -91,7 +91,11 @@ pub struct PhyzStep {
 
 impl PhyzStep {
     pub fn new(dt: f64) -> Self {
-        Self { dt, ground_height: -10.0, material: ContactMaterial::default() }
+        Self {
+            dt,
+            ground_height: -10.0,
+            material: ContactMaterial::default(),
+        }
     }
 
     pub fn with_ground(mut self, height: f64) -> Self {
@@ -191,7 +195,12 @@ impl Policy for Zero {
 
 /// `n` steps, keeping every world. Index 0 is the world that went in, so a
 /// trajectory of `n` steps has `n + 1` entries.
-pub fn rollout<S: Step + ?Sized, P: Policy + ?Sized>(world: &World, step: &S, policy: &P, n: usize) -> Trajectory {
+pub fn rollout<S: Step + ?Sized, P: Policy + ?Sized>(
+    world: &World,
+    step: &S,
+    policy: &P,
+    n: usize,
+) -> Trajectory {
     let mut worlds = Vec::with_capacity(n + 1);
     worlds.push(world.clone());
     let mut current = world.clone();

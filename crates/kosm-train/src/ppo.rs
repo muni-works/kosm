@@ -78,7 +78,13 @@ impl Actor {
         let log_std = vec![-3.0; act_dim];
         let mut net = Mlp::new(obs_dim, hidden, act_dim, seed);
         net.scale_output(0.01);
-        Self { net, log_std, act_clamp: 0.3, obs_dim, act_dim }
+        Self {
+            net,
+            log_std,
+            act_clamp: 0.3,
+            obs_dim,
+            act_dim,
+        }
     }
 
     pub fn obs_dim(&self) -> usize {
@@ -222,7 +228,6 @@ impl Episode {
     }
 }
 
-
 /// Roll one stochastic episode on one environment.
 ///
 /// The mean is [`Mlp::forward`]: one compiled program per worker thread,
@@ -299,7 +304,11 @@ fn rollout<E: Env + ?Sized>(
     last_critic_in.resize(actor.obs_dim, 0.0);
     last_critic_in.extend(privileged_or_zeros(env, priv_dim));
 
-    Episode { samples, terminated, last_critic_in }
+    Episode {
+        samples,
+        terminated,
+        last_critic_in,
+    }
 }
 
 fn privileged_or_zeros<E: Env + ?Sized>(env: &E, priv_dim: usize) -> Vec<f64> {
@@ -310,7 +319,6 @@ fn privileged_or_zeros<E: Env + ?Sized>(env: &E, priv_dim: usize) -> Vec<f64> {
     p.resize(priv_dim, 0.0);
     p
 }
-
 
 /// One iteration's episodes, collected across the environments in parallel.
 ///
@@ -386,7 +394,6 @@ pub struct PpoIter {
 /// saturates, so one absurd return cannot drag the critic.
 const VALUE_HUBER: f64 = 10.0;
 
-
 // Graph inputs of [`loss_graph`], in declaration order. Per-row tensors are
 // `[B, …]` for the fixed minibatch `B`; a ragged last minibatch is padded
 // with copies of its first row at weight zero, so one compiled program
@@ -460,7 +467,11 @@ pub(crate) fn loss_graph(
         .comp(
             &[b],
             &[ad],
-            vec![pick(act, 2, &[Some(0), Some(1)]), pick(mean, 2, &[Some(0), Some(1)]), pick(log_std, 2, &[Some(1)])],
+            vec![
+                pick(act, 2, &[Some(0), Some(1)]),
+                pick(mean, 2, &[Some(0), Some(1)]),
+                pick(log_std, 2, &[Some(1)]),
+            ],
             Some(Monoid::sum()),
             |v| {
                 let z = (v[0] - v[1]) * (-v[2]).exp();
@@ -475,49 +486,84 @@ pub(crate) fn loss_graph(
     let one = |t: TensorId| pick(t, 2, &[Some(0)]);
 
     let ploss = g
-        .comp(&[1usize], &[b], vec![row(logp), row(logp_old), row(adv), row(wt), one(clip)], Some(Monoid::sum()), |v| {
-            let r = (v[0] - v[1]).exp();
-            let c = r.clamp(lit(1.0) - v[4], lit(1.0) + v[4]);
-            let (u, k) = (r * v[2], c * v[2]);
-            // `select(p, a, b)` is `a` where `p > 0`: the clipped branch
-            // only once it is below the unclipped one by more than 1e-12.
-            let m = <ExprId as Scalar>::select(u - k - lit(1e-12), k, u);
-            vec![-(v[3] * m)]
-        })
+        .comp(
+            &[1usize],
+            &[b],
+            vec![row(logp), row(logp_old), row(adv), row(wt), one(clip)],
+            Some(Monoid::sum()),
+            |v| {
+                let r = (v[0] - v[1]).exp();
+                let c = r.clamp(lit(1.0) - v[4], lit(1.0) + v[4]);
+                let (u, k) = (r * v[2], c * v[2]);
+                // `select(p, a, b)` is `a` where `p > 0`: the clipped branch
+                // only once it is below the unclipped one by more than 1e-12.
+                let m = <ExprId as Scalar>::select(u - k - lit(1e-12), k, u);
+                vec![-(v[3] * m)]
+            },
+        )
         .expect("surrogate");
     let k3 = g
-        .comp(&[1usize], &[b], vec![row(logp), row(logp_old), row(wt)], Some(Monoid::sum()), |v| {
-            let lr = v[0] - v[1];
-            vec![v[2] * (lr.exp() - lit(1.0) - lr)]
-        })
+        .comp(
+            &[1usize],
+            &[b],
+            vec![row(logp), row(logp_old), row(wt)],
+            Some(Monoid::sum()),
+            |v| {
+                let lr = v[0] - v[1];
+                vec![v[2] * (lr.exp() - lit(1.0) - lr)]
+            },
+        )
         .expect("k3");
     let entropy = g
-        .comp(&[1usize], &[ad], vec![pick(log_std, 2, &[Some(1)])], Some(Monoid::sum()), |v| vec![v[0]])
+        .comp(
+            &[1usize],
+            &[ad],
+            vec![pick(log_std, 2, &[Some(1)])],
+            Some(Monoid::sum()),
+            |v| vec![v[0]],
+        )
         .expect("entropy");
 
     let value = mlp(&mut g, xc, pc, b, critic); // [B, 1]
     // `value[row, 0]`: its unit column rides the output coordinate.
     let val = pick(value, 2, &[Some(1), Some(0)]);
     let vloss = g
-        .comp(&[1usize], &[b], vec![val.clone(), row(ret), row(wt)], Some(Monoid::sum()), |v| {
-            let e = v[0] - v[1];
-            vec![v[2] * e * e]
-        })
+        .comp(
+            &[1usize],
+            &[b],
+            vec![val.clone(), row(ret), row(wt)],
+            Some(Monoid::sum()),
+            |v| {
+                let e = v[0] - v[1];
+                vec![v[2] * e * e]
+            },
+        )
         .expect("mse");
     let huber = g
-        .comp(&[1usize], &[b], vec![val, row(ret), row(wt), one(vdelta)], Some(Monoid::sum()), |v| {
-            let e = v[0] - v[1];
-            let (a, d) = (e.abs(), v[3]);
-            let h = <ExprId as Scalar>::select(a - d, lit(2.0) * d * a - d * d, e * e);
-            vec![v[2] * h]
-        })
+        .comp(
+            &[1usize],
+            &[b],
+            vec![val, row(ret), row(wt), one(vdelta)],
+            Some(Monoid::sum()),
+            |v| {
+                let e = v[0] - v[1];
+                let (a, d) = (e.abs(), v[3]);
+                let h = <ExprId as Scalar>::select(a - d, lit(2.0) * d * a - d * d, e * e);
+                vec![v[2] * h]
+            },
+        )
         .expect("huber");
 
     let loss = g
         .comp(
             &[1usize],
             &[] as &[usize],
-            vec![id(ploss, 1, 1), id(entropy, 1, 1), id(huber, 1, 1), id(ent_coef, 1, 1)],
+            vec![
+                id(ploss, 1, 1),
+                id(entropy, 1, 1),
+                id(huber, 1, 1),
+                id(ent_coef, 1, 1),
+            ],
             None,
             |v| vec![v[0] - v[3] * v[1] + v[2]],
         )
@@ -580,7 +626,15 @@ impl PpoUpdate {
         let (b, od, ad, cd) = (self.batch, self.obs_dim, self.act_dim, self.critic_dim);
         let [xa, xc, act, logp, adv, ret, wt] = pack_rows(rows, b, od, ad, cd);
         let p = &mut self.program;
-        for (k, v) in [(IN_XA, &xa), (IN_XC, &xc), (IN_ACT, &act), (IN_LOGP, &logp), (IN_ADV, &adv), (IN_RET, &ret), (IN_WT, &wt)] {
+        for (k, v) in [
+            (IN_XA, &xa),
+            (IN_XC, &xc),
+            (IN_ACT, &act),
+            (IN_LOGP, &logp),
+            (IN_ADV, &adv),
+            (IN_RET, &ret),
+            (IN_WT, &wt),
+        ] {
             p.write_f64(k, v);
         }
         p.write_f64(IN_CLIP, &[cfg.clip]);
@@ -617,11 +671,15 @@ impl PpoUpdate {
 /// `0 · term` is 0, where a zeroed row's ratio could overflow `f32`.
 fn pack_rows(rows: &[&Sample], b: usize, od: usize, ad: usize, cd: usize) -> [Vec<f64>; 7] {
     let n = rows.len();
-    assert!(n >= 1 && n <= b, "minibatch of {n} rows for a program of {b}");
+    assert!(
+        n >= 1 && n <= b,
+        "minibatch of {n} rows for a program of {b}"
+    );
     let mut xa = vec![0.0; b * od];
     let mut xc = vec![0.0; b * cd];
     let mut act = vec![0.0; b * ad];
-    let (mut logp, mut adv, mut ret, mut wt) = (vec![0.0; b], vec![0.0; b], vec![0.0; b], vec![0.0; b]);
+    let (mut logp, mut adv, mut ret, mut wt) =
+        (vec![0.0; b], vec![0.0; b], vec![0.0; b], vec![0.0; b]);
     for r in 0..b {
         let s = rows[if r < n { r } else { 0 }];
         let k = s.obs.len().min(od);
@@ -699,7 +757,10 @@ pub fn process_iteration(
     // A non-finite reward means the plant or the value target has diverged.
     // One ipse GPU run reached NaN at iteration 150 and spent 700 more
     // producing it; the loop reports and stops instead now.
-    if let Some(bad) = all.iter().position(|s| !s.reward.is_finite() || !s.logp.is_finite()) {
+    if let Some(bad) = all
+        .iter()
+        .position(|s| !s.reward.is_finite() || !s.logp.is_finite())
+    {
         eprintln!(
             "non-finite sample {bad} (reward {:.3e}, logp {:.3e}) — stopping",
             all[bad].reward, all[bad].logp
@@ -709,8 +770,7 @@ pub fn process_iteration(
 
     // Advantage normalization, batch-wide.
     let mean_adv = all.iter().map(|s| s.adv).sum::<f64>() / all.len() as f64;
-    let var_adv =
-        all.iter().map(|s| (s.adv - mean_adv).powi(2)).sum::<f64>() / all.len() as f64;
+    let var_adv = all.iter().map(|s| (s.adv - mean_adv).powi(2)).sum::<f64>() / all.len() as f64;
     let std_adv = var_adv.sqrt().max(1e-8);
     for s in &mut all {
         s.adv = (s.adv - mean_adv) / std_adv;
@@ -828,7 +888,14 @@ pub fn train_from<E: Env + Send>(
 
     for it in 0..iterations {
         let episodes = collect(&mut envs, &actor, &cfg, &mut rng);
-        let iter = process_iteration(episodes, &mut actor, &mut critic, &mut update, &cfg, &mut rng);
+        let iter = process_iteration(
+            episodes,
+            &mut actor,
+            &mut critic,
+            &mut update,
+            &cfg,
+            &mut rng,
+        );
         progress(it, &iter, &actor);
         history.push(iter);
     }
@@ -1047,7 +1114,15 @@ mod tests {
                 }
             })
             .collect();
-        Fixture { actor, critic, samples, b: 6, clip: 0.2, ent: 0.01, vdelta: 0.3 }
+        Fixture {
+            actor,
+            critic,
+            samples,
+            b: 6,
+            clip: 0.2,
+            ent: 0.01,
+            vdelta: 0.3,
+        }
     }
 
     impl Fixture {
@@ -1097,7 +1172,9 @@ mod tests {
         let (g, outs) = fx.graph();
         let theta = fx.theta();
         let p = run_interp(&g, &outs, &fx.inputs(&theta));
-        let grad: Vec<f64> = (OUT_GRAD..OUT_GRAD + 13).flat_map(|i| p.read_f64(i)).collect();
+        let grad: Vec<f64> = (OUT_GRAD..OUT_GRAD + 13)
+            .flat_map(|i| p.read_f64(i))
+            .collect();
         assert_eq!(grad.len(), theta.len());
 
         let eps = 1e-6;
@@ -1108,7 +1185,11 @@ mod tests {
                 run_interp(&g, &outs[OUT_LOSS..=OUT_LOSS], &fx.inputs(&t)).read_f64(0)[0]
             };
             let fd = (f(eps) - f(-eps)) / (2.0 * eps);
-            assert!((fd - grad[k]).abs() < 1e-6 * (1.0 + fd.abs()), "θ[{k}]: fd {fd:.9} vs ir {:.9}", grad[k]);
+            assert!(
+                (fd - grad[k]).abs() < 1e-6 * (1.0 + fd.abs()),
+                "θ[{k}]: fd {fd:.9} vs ir {:.9}",
+                grad[k]
+            );
         }
 
         // ipse's hand-derived terms, from f64 forwards of the same nets.
@@ -1144,7 +1225,8 @@ mod tests {
             dcb3 += 2.0 * err.clamp(-fx.vdelta, fx.vdelta) / n;
         }
         assert_eq!((active, clipped), (2, 2), "the fixture lost a branch");
-        let close = |a: f64, b: f64, what: &str| assert!((a - b).abs() < 1e-10, "{what}: {a} vs {b}");
+        let close =
+            |a: f64, b: f64, what: &str| assert!((a - b).abs() < 1e-10, "{what}: {a} vs {b}");
         close(p.read_f64(OUT_PLOSS)[0], ploss, "surrogate");
         close(p.read_f64(OUT_VLOSS)[0], vloss, "value mse");
         close(p.read_f64(OUT_K3)[0], k3, "k3");
@@ -1173,7 +1255,10 @@ mod tests {
         native.run();
         for i in 0..outs.len() {
             for (a, b) in native.read_f64(i).iter().zip(want.read_f64(i)) {
-                assert!((a - b).abs() < 2e-5 * (1.0 + b.abs()), "output {i}: native {a} vs interp {b}");
+                assert!(
+                    (a - b).abs() < 2e-5 * (1.0 + b.abs()),
+                    "output {i}: native {a} vs interp {b}"
+                );
             }
         }
     }
@@ -1185,7 +1270,12 @@ mod tests {
     fn an_update_step_moves_every_parameter() {
         let fx = fixture();
         let (mut actor, mut critic) = (fx.actor, fx.critic);
-        let cfg = PpoConfig { minibatch: fx.b, clip: fx.clip, entropy_coef: fx.ent, ..PpoConfig::default() };
+        let cfg = PpoConfig {
+            minibatch: fx.b,
+            clip: fx.clip,
+            entropy_coef: fx.ent,
+            ..PpoConfig::default()
+        };
         let mut up = PpoUpdate::new(&actor, &critic, &cfg);
         let rows: Vec<&Sample> = fx.samples.iter().collect();
         let before = (actor.net.to_flat(), actor.log_std.clone(), critic.to_flat());
@@ -1200,13 +1290,15 @@ mod tests {
             })
             .sum::<f64>()
             / 4.0;
-        assert!((vloss - mean_err2).abs() < 1e-5 * (1.0 + mean_err2), "{vloss} vs {mean_err2}");
+        assert!(
+            (vloss - mean_err2).abs() < 1e-5 * (1.0 + mean_err2),
+            "{vloss} vs {mean_err2}"
+        );
         assert_ne!(actor.net.to_flat(), before.0);
         assert!(actor.log_std.iter().zip(&before.1).all(|(a, b)| a != b));
         assert_ne!(critic.to_flat(), before.2);
     }
 }
-
 
 #[cfg(test)]
 mod bench {
@@ -1221,8 +1313,12 @@ mod bench {
         t: usize,
     }
     impl Env for Wide {
-        fn obs_dim(&self) -> usize { 48 }
-        fn act_dim(&self) -> usize { 12 }
+        fn obs_dim(&self) -> usize {
+            48
+        }
+        fn act_dim(&self) -> usize {
+            12
+        }
         fn reset(&mut self, seed: u64) -> Vec<f64> {
             let mut r = XorShift::new(seed);
             self.x = (0..48).map(|_| 0.1 * r.normal()).collect();
@@ -1235,20 +1331,34 @@ mod bench {
             }
             self.t += 1;
             let reward = -self.x.iter().map(|v| v * v).sum::<f64>();
-            StepOut { obs: self.x.clone(), reward, done: self.t >= 200 }
+            StepOut {
+                obs: self.x.clone(),
+                reward,
+                done: self.t >= 200,
+            }
         }
-        fn truncated(&self) -> bool { self.t >= 200 }
+        fn truncated(&self) -> bool {
+            self.t >= 200
+        }
     }
 
     #[test]
     #[ignore = "timing; run with --ignored --nocapture"]
     fn time_ppo_iterations() {
         let envs: Vec<Wide> = (0..4).map(|_| Wide { x: vec![], t: 0 }).collect();
-        let cfg = PpoConfig { episodes_per_iter: 12, ..PpoConfig::default() };
+        let cfg = PpoConfig {
+            episodes_per_iter: 12,
+            ..PpoConfig::default()
+        };
         let t0 = std::time::Instant::now();
         let mut marks = Vec::new();
-        let (_a, _c, h) = train(envs, cfg, 6, |_, _, _| marks.push(t0.elapsed().as_secs_f64()));
+        let (_a, _c, h) = train(envs, cfg, 6, |_, _, _| {
+            marks.push(t0.elapsed().as_secs_f64())
+        });
         let per: Vec<f64> = marks.windows(2).map(|w| w[1] - w[0]).collect();
-        eprintln!("first iteration {:.3} s; later iterations {:?} s; grad steps {}", marks[0], per, h[1].grad_steps);
+        eprintln!(
+            "first iteration {:.3} s; later iterations {:?} s; grad steps {}",
+            marks[0], per, h[1].grad_steps
+        );
     }
 }

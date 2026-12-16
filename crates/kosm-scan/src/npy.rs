@@ -143,7 +143,10 @@ fn parse_shape(raw: &str) -> Result<Vec<usize>, String> {
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.parse::<usize>().map_err(|e| format!("shape entry {s:?}: {e}")))
+        .map(|s| {
+            s.parse::<usize>()
+                .map_err(|e| format!("shape entry {s:?}: {e}"))
+        })
         .collect()
 }
 
@@ -182,16 +185,23 @@ pub fn write_npy_f32(path: &Path, shape: &[usize], data: &[f32]) -> Result<(), M
 
 /// The bytes [`write_npy_f32`] writes.
 pub fn encode_npy_f32(shape: &[usize], data: &[f32]) -> Vec<u8> {
-    assert_eq!(shape.iter().product::<usize>(), data.len(), "shape/data mismatch");
+    assert_eq!(
+        shape.iter().product::<usize>(),
+        data.len(),
+        "shape/data mismatch"
+    );
     let shape_txt = match shape.len() {
         1 => format!("({},)", shape[0]),
         _ => format!(
             "({})",
-            shape.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ")
+            shape
+                .iter()
+                .map(|d| d.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     };
-    let mut header =
-        format!("{{'descr': '<f4', 'fortran_order': False, 'shape': {shape_txt}, }}");
+    let mut header = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': {shape_txt}, }}");
     // Pad so the total preamble (10 B + header) is a multiple of 64, ending
     // in a newline, as the format requires.
     let total = 10 + header.len() + 1;

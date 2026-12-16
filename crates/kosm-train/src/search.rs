@@ -200,7 +200,12 @@ mod tests {
         let target = vec![0.5, -1.25, 2.0];
         let (mean, history) = cem_over(
             &[()],
-            |_, x: Vec<f64>| -x.iter().zip(&target).map(|(a, b)| (a - b).powi(2)).sum::<f64>(),
+            |_, x: Vec<f64>| {
+                -x.iter()
+                    .zip(&target)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+            },
             7,
             64,
             40,
@@ -303,12 +308,19 @@ pub struct Archive {
 
 impl Archive {
     pub fn new(bins: (usize, usize), lo: (f64, f64), hi: (f64, f64)) -> Self {
-        Archive { cells: vec![None; bins.0 * bins.1], bins, lo, hi }
+        Archive {
+            cells: vec![None; bins.0 * bins.1],
+            bins,
+            lo,
+            hi,
+        }
     }
 
     fn index(&self, b: (f64, f64)) -> usize {
         let f = |v: f64, lo: f64, hi: f64, n: usize| {
-            (((v - lo) / (hi - lo).max(1e-12)) * n as f64).floor().clamp(0.0, n as f64 - 1.0) as usize
+            (((v - lo) / (hi - lo).max(1e-12)) * n as f64)
+                .floor()
+                .clamp(0.0, n as f64 - 1.0) as usize
         };
         let i = f(b.0, self.lo.0, self.hi.0, self.bins.0);
         let j = f(b.1, self.lo.1, self.hi.1, self.bins.1);
@@ -326,7 +338,11 @@ impl Archive {
             Some(e) => out.fitness > e.fitness,
         };
         if better {
-            self.cells[ix] = Some(Elite { params, fitness: out.fitness, behaviour: out.behaviour });
+            self.cells[ix] = Some(Elite {
+                params,
+                fitness: out.fitness,
+                behaviour: out.behaviour,
+            });
         }
         better
     }
@@ -397,13 +413,22 @@ pub fn revalidate<C: Sync>(
                                 b1 += o.behaviour.1;
                             }
                             let n = draws.max(1) as f64;
-                            (x, Outcome { fitness: f / n, behaviour: (b0 / n, b1 / n) })
+                            (
+                                x,
+                                Outcome {
+                                    fitness: f / n,
+                                    behaviour: (b0 / n, b1 / n),
+                                },
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().expect("eval")).collect()
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("eval"))
+            .collect()
     });
     for (x, o) in checked {
         out.offer(x, o);
@@ -483,7 +508,10 @@ pub fn map_elites<C: Sync>(
                     })
                 })
                 .collect();
-            handles.into_iter().flat_map(|h| h.join().expect("eval")).collect()
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("eval"))
+                .collect()
         });
 
         for (x, out) in results {
@@ -495,5 +523,7 @@ pub fn map_elites<C: Sync>(
 }
 
 fn num_threads() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8)
 }

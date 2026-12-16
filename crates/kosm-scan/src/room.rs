@@ -40,9 +40,9 @@ use std::path::Path;
 
 use phyz_math::{Mat3, SpatialTransform, Vec3};
 
-use crate::fuse::{depth_normals, DepthFrame, FusedGrid};
-use crate::npy::read_npy;
 use crate::MapError;
+use crate::fuse::{DepthFrame, FusedGrid, depth_normals};
+use crate::npy::read_npy;
 
 /// The rigid transform from VGGT's unit-scale world into the map frame.
 ///
@@ -138,17 +138,29 @@ impl RoomDerived {
         let bad = |what: &str, msg: String| MapError::Format(dir.join(what), msg);
 
         if extri.shape.len() != 3 || extri.shape[1] != 3 || extri.shape[2] != 4 {
-            return Err(bad("extri.npy", format!("want N×3×4, got {:?}", extri.shape)));
+            return Err(bad(
+                "extri.npy",
+                format!("want N×3×4, got {:?}", extri.shape),
+            ));
         }
         let n = extri.shape[0];
         if intri.shape != vec![n, 3, 3] {
-            return Err(bad("intri.npy", format!("want {n}×3×3, got {:?}", intri.shape)));
+            return Err(bad(
+                "intri.npy",
+                format!("want {n}×3×3, got {:?}", intri.shape),
+            ));
         }
         if depth.shape.len() != 3 || depth.shape[0] != n {
-            return Err(bad("depth.npy", format!("want {n}×H×W, got {:?}", depth.shape)));
+            return Err(bad(
+                "depth.npy",
+                format!("want {n}×H×W, got {:?}", depth.shape),
+            ));
         }
         if floor.shape != vec![4] {
-            return Err(bad("floor.npy", format!("want [nx, ny, nz, d], got {:?}", floor.shape)));
+            return Err(bad(
+                "floor.npy",
+                format!("want [nx, ny, nz, d], got {:?}", floor.shape),
+            ));
         }
         let (h, w) = (depth.shape[1], depth.shape[2]);
 
@@ -157,7 +169,9 @@ impl RoomDerived {
             None => read_scale(&dir.join("report.json"))?,
         };
         if !(scale > 0.0 && scale.is_finite()) {
-            return Err(MapError::Manifest(format!("scale {scale} is not a positive number")));
+            return Err(MapError::Manifest(format!(
+                "scale {scale} is not a positive number"
+            )));
         }
 
         let mut views = Vec::with_capacity(n);
@@ -165,9 +179,15 @@ impl RoomDerived {
             let e = &extri.data[i * 12..(i + 1) * 12];
             let k = &intri.data[i * 9..(i + 1) * 9];
             let rot = Mat3::new(
-                e[0] as f64, e[1] as f64, e[2] as f64,
-                e[4] as f64, e[5] as f64, e[6] as f64,
-                e[8] as f64, e[9] as f64, e[10] as f64,
+                e[0] as f64,
+                e[1] as f64,
+                e[2] as f64,
+                e[4] as f64,
+                e[5] as f64,
+                e[6] as f64,
+                e[8] as f64,
+                e[9] as f64,
+                e[10] as f64,
             );
             let t = Vec3::new(e[3] as f64, e[7] as f64, e[11] as f64);
             views.push(RoomView {
@@ -183,10 +203,20 @@ impl RoomDerived {
             });
         }
 
-        let normal = Vec3::new(floor.data[0] as f64, floor.data[1] as f64, floor.data[2] as f64);
+        let normal = Vec3::new(
+            floor.data[0] as f64,
+            floor.data[1] as f64,
+            floor.data[2] as f64,
+        );
         // VGGT's world is (close to) the first camera's frame: +z forward.
         let floor = FloorFrame::new(normal, floor.data[3] as f64, Vec3::new(0.0, 0.0, 1.0));
-        Ok(RoomDerived { views, scale, depth_scale: 1.0, camera_heights: vec![None; n], floor })
+        Ok(RoomDerived {
+            views,
+            scale,
+            depth_scale: 1.0,
+            camera_heights: vec![None; n],
+            floor,
+        })
     }
 
     /// The map-frame pose of view `i`, in the phyz body-transform
@@ -215,7 +245,11 @@ impl RoomDerived {
             .iter()
             .map(|&d| {
                 let m = d * s;
-                if m.is_finite() && m >= min && m <= max { m } else { 0.0 }
+                if m.is_finite() && m >= min && m <= max {
+                    m
+                } else {
+                    0.0
+                }
             })
             .collect()
     }
@@ -299,11 +333,14 @@ impl RoomDerived {
         // least a quarter as tall as the tallest.
         let b = (0..nbins).find(|&b| {
             let c = hist[b];
-            c * 4 >= peak
-                && (b.saturating_sub(2)..(b + 3).min(nbins)).all(|k| hist[k] <= c)
+            c * 4 >= peak && (b.saturating_sub(2)..(b + 3).min(nbins)).all(|k| hist[k] <= c)
         })?;
         let centre = LO + (b as f64 + 0.5) * BIN;
-        let near: Vec<f64> = band.iter().copied().filter(|z| (z - centre).abs() <= 0.02).collect();
+        let near: Vec<f64> = band
+            .iter()
+            .copied()
+            .filter(|z| (z - centre).abs() <= 0.02)
+            .collect();
         if near.is_empty() {
             return None;
         }
@@ -322,7 +359,11 @@ impl RoomDerived {
     /// directory came from, matching views to vantages through
     /// `poses.json` (`stop`, `vantage`). Views without a `head_pose` stay
     /// `None`. Returns how many were matched.
-    pub fn attach_journal(&mut self, journal_dir: &Path, derived_dir: &Path) -> Result<usize, MapError> {
+    pub fn attach_journal(
+        &mut self,
+        journal_dir: &Path,
+        derived_dir: &Path,
+    ) -> Result<usize, MapError> {
         let poses_path = derived_dir.join("poses.json");
         let text = std::fs::read_to_string(&poses_path)
             .map_err(|e| MapError::Io(poses_path.clone(), e))?;
@@ -335,7 +376,11 @@ impl RoomDerived {
         if views.len() != self.views.len() {
             return Err(MapError::Format(
                 poses_path,
-                format!("{} views in poses.json, {} in depth.npy", views.len(), self.views.len()),
+                format!(
+                    "{} views in poses.json, {} in depth.npy",
+                    views.len(),
+                    self.views.len()
+                ),
             ));
         }
         let journal = crate::journal::RoomJournal::open(journal_dir)
@@ -377,7 +422,9 @@ impl RoomDerived {
         let mut num = 0.0;
         let mut den = 0.0;
         for i in 0..self.views.len() {
-            let Some(h) = self.camera_heights[i] else { continue };
+            let Some(h) = self.camera_heights[i] else {
+                continue;
+            };
             let cam_z = self.camera_pose(i).pos.z;
             let to_floor = cam_z - floor_z;
             if to_floor > 0.2 && h > 0.2 {
@@ -502,7 +549,9 @@ pub fn surface_levels(tris: &[[Vec3; 3]]) -> SurfaceLevels {
     for t in tris {
         let cross = (t[1] - t[0]).cross(t[2] - t[0]);
         let area = 0.5 * cross.norm();
-        let Some(n) = cross.try_normalize() else { continue };
+        let Some(n) = cross.try_normalize() else {
+            continue;
+        };
         let z = (t[0].z + t[1].z + t[2].z) / 3.0;
         if n.z > 0.8 && z.abs() < 0.5 {
             up.push((z, area));
@@ -526,7 +575,11 @@ pub fn surface_levels(tris: &[[Vec3; 3]]) -> SurfaceLevels {
         v.last().map(|(z, _)| *z)
     };
     let floor_area = up.iter().map(|(_, a)| a).sum();
-    SurfaceLevels { floor_z: median(&mut up), ceiling_z: median(&mut down), floor_area }
+    SurfaceLevels {
+        floor_z: median(&mut up),
+        ceiling_z: median(&mut down),
+        floor_area,
+    }
 }
 
 #[cfg(test)]
@@ -568,7 +621,11 @@ mod tests {
     /// Camera at `pos`, yawed by `yaw` about z, pitched down by `pitch`
     /// (positive = look down). Returns map→camera rotation (OpenCV axes).
     fn camera_rot(yaw: f64, pitch: f64) -> Mat3 {
-        let fwd = Vec3::new(yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), -pitch.sin());
+        let fwd = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+        );
         let up = Vec3::new(0.0, 0.0, 1.0);
         let right = fwd.cross(up).normalize(); // camera +x
         let down = fwd.cross(right).normalize(); // camera +y (down)
@@ -593,7 +650,15 @@ mod tests {
             // Unit frame with "up" = -y (VGGT-like), d = 0.9 m of the floor
             // below the unit origin, forward hint +z.
             let floor = FloorFrame::new(Vec3::new(0.02, -1.0, 0.01), 0.9, Vec3::new(0.0, 0.0, 1.0));
-            Synth { w: 96, h: 72, fx: 80.0, cx: 48.0, cy: 36.0, scale: 2.5, floor }
+            Synth {
+                w: 96,
+                h: 72,
+                fx: 80.0,
+                cx: 48.0,
+                cy: 36.0,
+                scale: 2.5,
+                floor,
+            }
         }
 
         /// Render a view from a map-frame pose, and express it as VGGT would
@@ -654,7 +719,13 @@ mod tests {
                     k += 1;
                 }
             }
-            RoomDerived { views, scale: self.scale, depth_scale: 1.0, camera_heights: vec![None; 36], floor: self.floor }
+            RoomDerived {
+                views,
+                scale: self.scale,
+                depth_scale: 1.0,
+                camera_heights: vec![None; 36],
+                floor: self.floor,
+            }
         }
     }
 
@@ -666,11 +737,15 @@ mod tests {
         for i in 0..3 {
             for j in 0..3 {
                 let want = if i == j { 1.0 } else { 0.0 };
-                assert!((rt.row(i).dot(Vec3::new(
-                    if j == 0 { 1.0 } else { 0.0 },
-                    if j == 1 { 1.0 } else { 0.0 },
-                    if j == 2 { 1.0 } else { 0.0 }
-                )) - want).abs() < 1e-12);
+                assert!(
+                    (rt.row(i).dot(Vec3::new(
+                        if j == 0 { 1.0 } else { 0.0 },
+                        if j == 1 { 1.0 } else { 0.0 },
+                        if j == 2 { 1.0 } else { 0.0 }
+                    )) - want)
+                        .abs()
+                        < 1e-12
+                );
             }
         }
         // Right-handed.
@@ -689,9 +764,20 @@ mod tests {
         let rot_c = camera_rot(0.7, 0.2);
         let pos_c = Vec3::new(0.3, -0.4, 1.1);
         let v = s.view(rot_c, pos_c, None);
-        let d = RoomDerived { views: vec![v], scale: s.scale, depth_scale: 1.0, camera_heights: vec![None], floor: s.floor };
+        let d = RoomDerived {
+            views: vec![v],
+            scale: s.scale,
+            depth_scale: 1.0,
+            camera_heights: vec![None],
+            floor: s.floor,
+        };
         let pose = d.camera_pose(0);
-        assert!((pose.pos - pos_c).norm() < 1e-9, "pos {:?} vs {:?}", pose.pos, pos_c);
+        assert!(
+            (pose.pos - pos_c).norm() < 1e-9,
+            "pos {:?} vs {:?}",
+            pose.pos,
+            pos_c
+        );
         // A map point in front of the camera lands at metric depth = its
         // camera z, and its pixel matches the render.
         let p = pos_c + rot_c.transpose() * Vec3::new(0.1, -0.05, 1.7);
@@ -703,7 +789,12 @@ mod tests {
     fn synthetic_room_bakes_floor_and_ceiling_and_stands() {
         let s = Synth::new();
         let d = s.sweep(None);
-        let params = RoomBakeParams { cell: 0.05, pad: 0.2, min_views: 2, ..Default::default() };
+        let params = RoomBakeParams {
+            cell: 0.05,
+            pad: 0.2,
+            min_views: 2,
+            ..Default::default()
+        };
         let g = d.bake(&params);
         let tris = g.extract_mesh();
         assert!(!tris.is_empty());
@@ -723,8 +814,8 @@ mod tests {
         let below = sdf.sample(Vec3::new(1.5, 0.3, -0.04)).unwrap();
         assert!(below < 0.0, "below the floor should be inside: {below}");
 
-        use phyz_model::{Geometry, Joint, ModelBuilder};
         use phyz_math::SpatialInertia;
+        use phyz_model::{Geometry, Joint, ModelBuilder};
         let mut model = ModelBuilder::new()
             .add_body(
                 "ball",
@@ -737,10 +828,17 @@ mod tests {
         let mut state = model.default_state();
         state.body_xform[0] = SpatialTransform::new(Mat3::identity(), Vec3::new(1.5, 0.3, 0.09));
         let contacts = crate::find_terrain_contacts_model(&model, &state, &sdf, 0.0);
-        assert!(!contacts.is_empty(), "a ball 1 cm into the floor must touch it");
+        assert!(
+            !contacts.is_empty(),
+            "a ball 1 cm into the floor must touch it"
+        );
         let c = &contacts[0];
         assert!(c.contact_normal.z > 0.9, "normal {:?}", c.contact_normal);
-        assert!(c.penetration_depth > 0.0 && c.penetration_depth < 0.05, "depth {}", c.penetration_depth);
+        assert!(
+            c.penetration_depth > 0.0 && c.penetration_depth < 0.05,
+            "depth {}",
+            c.penetration_depth
+        );
     }
 
     #[test]
@@ -770,7 +868,12 @@ mod tests {
             }
         }
         d.camera_heights = vec![Some(1.0); d.views.len()];
-        let params = RoomBakeParams { cell: 0.05, pad: 0.2, min_views: 2, ..Default::default() };
+        let params = RoomBakeParams {
+            cell: 0.05,
+            pad: 0.2,
+            min_views: 2,
+            ..Default::default()
+        };
         let before = d.floor_offset(&params).unwrap();
         assert!(before > 0.08, "short depth should lift the floor: {before}");
         let ratio = d.calibrate_depth(&params).expect("calibrated");
@@ -778,7 +881,11 @@ mod tests {
         assert!(d.floor_offset(&params).unwrap().abs() < 0.01);
         let lv = surface_levels(&d.bake(&params).extract_mesh());
         assert!(lv.floor_z.unwrap().abs() < 0.03, "floor {:?}", lv.floor_z);
-        assert!((lv.ceiling_z.unwrap() - Room::CEIL).abs() < 0.06, "ceiling {:?}", lv.ceiling_z);
+        assert!(
+            (lv.ceiling_z.unwrap() - Room::CEIL).abs() < 0.06,
+            "ceiling {:?}",
+            lv.ceiling_z
+        );
     }
 
     #[test]
@@ -788,7 +895,12 @@ mod tests {
         // middle band → k = 12).
         let with_mover = s.sweep(Some(12));
         let clean = s.sweep(None);
-        let params = RoomBakeParams { cell: 0.05, pad: 0.2, min_views: 2, ..Default::default() };
+        let params = RoomBakeParams {
+            cell: 0.05,
+            pad: 0.2,
+            min_views: 2,
+            ..Default::default()
+        };
         let (lo, hi) = clean.bounds(&params);
         let g_m = with_mover.bake_in(lo, hi, &params);
         let g_c = clean.bake_in(lo, hi, &params);
@@ -802,11 +914,18 @@ mod tests {
         let c = Vec3::new(1.5, 0.0, 0.8);
         let sm = g_m.into_sdf();
         let sc = g_c.into_sdf();
-        for p in [c, c + Vec3::new(0.0, 0.0, 0.3), c + Vec3::new(-0.3, 0.0, 0.0)] {
+        for p in [
+            c,
+            c + Vec3::new(0.0, 0.0, 0.3),
+            c + Vec3::new(-0.3, 0.0, 0.0),
+        ] {
             let a = sm.sample(p).unwrap();
             let b = sc.sample(p).unwrap();
             assert!(a > 0.5 * params.cell, "mover left a surface at {p:?}: {a}");
-            assert!((a - b).abs() < params.cell, "field differs at {p:?}: {a} vs {b}");
+            assert!(
+                (a - b).abs() < params.cell,
+                "field differs at {p:?}: {a} vs {b}"
+            );
         }
         // The mesh has no triangles inside the mover's ball.
         let inside = g_m
@@ -830,10 +949,23 @@ mod tests {
         for v in &d.views {
             for r in 0..3 {
                 let row = v.rot.row(r);
-                extri.extend_from_slice(&[row.x as f32, row.y as f32, row.z as f32, [v.t.x, v.t.y, v.t.z][r] as f32]);
+                extri.extend_from_slice(&[
+                    row.x as f32,
+                    row.y as f32,
+                    row.z as f32,
+                    [v.t.x, v.t.y, v.t.z][r] as f32,
+                ]);
             }
             intri.extend_from_slice(&[
-                v.fx as f32, 0.0, v.cx as f32, 0.0, v.fy as f32, v.cy as f32, 0.0, 0.0, 1.0,
+                v.fx as f32,
+                0.0,
+                v.cx as f32,
+                0.0,
+                v.fy as f32,
+                v.cy as f32,
+                0.0,
+                0.0,
+                1.0,
             ]);
             depth.extend_from_slice(&v.depth);
         }
@@ -844,10 +976,19 @@ mod tests {
         write_npy_f32(
             &dir.join("floor.npy"),
             &[4],
-            &[fl.normal.x as f32, fl.normal.y as f32, fl.normal.z as f32, fl.d as f32],
+            &[
+                fl.normal.x as f32,
+                fl.normal.y as f32,
+                fl.normal.z as f32,
+                fl.d as f32,
+            ],
         )
         .unwrap();
-        std::fs::write(dir.join("report.json"), format!("{{\"scale_m_per_unit\": {}}}", s.scale)).unwrap();
+        std::fs::write(
+            dir.join("report.json"),
+            format!("{{\"scale_m_per_unit\": {}}}", s.scale),
+        )
+        .unwrap();
 
         let loaded = RoomDerived::load(&dir, None).unwrap();
         assert_eq!(loaded.views.len(), n);
