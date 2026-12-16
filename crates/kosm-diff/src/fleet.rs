@@ -78,6 +78,9 @@ pub struct Device {
     trace: Vec<(usize, irys_diff::gpu::GpuPrb)>,
     image: Option<irys_diff::gpu::GpuPrb>,
     interior: irys_diff::gpu::pose::GpuInterior,
+    /// The device-sampled edge term, keyed by batch size: the point-ray
+    /// wavefront (2 n B points) and one sampler per item.
+    edge: Option<(usize, irys_diff::gpu::GpuPrb, Vec<irys_diff::gpu::GpuEdges>)>,
     /// How many pair-trace wavefronts were built.
     pub builds: usize,
 }
@@ -214,6 +217,7 @@ impl Fleet {
             trace: Vec::new(),
             image: None,
             interior,
+            edge: None,
             builds: 0,
         }));
         Ok(())
@@ -357,6 +361,58 @@ impl Fleet {
                     .collect();
                 let (e, f, r, u, t) = self.cam0;
                 self.scene.set_camera(e, f, r, u, t);
+                tm.interior += t1.elapsed();
+                (ge, gi)
+            }
+            // Edge samples drawn on the device, one submit for the batch
+            // (irys `gpu::boundary_batch_device`); `KOSM_FLEET_HOST_EDGES=1`
+            // keeps the host-sampled path below, the reference.
+            #[cfg(feature = "gpu")]
+            Backend::Gpu(d) if !std::env::var("KOSM_FLEET_HOST_EDGES").is_ok_and(|v| v == "1") => {
+                if d.edge.as_ref().is_none_or(|e| e.0 != b_n) {
+                    let total = 2 * n * b_n;
+                    self.scene.set_points(Some(vec![[0.0; 2]; total]));
+                    self.scene
+                        .set_point_rays(Some(vec![([0.0; 3], [0.0, 1.0, 0.0]); total]));
+                    let gp = irys_diff::gpu::GpuPrb::new(d.ctx, &self.scene);
+                    let ges = rigs
+                        .iter()
+                        .map(|r| {
+                            irys_diff::gpu::GpuEdges::new(
+                                &gp,
+                                &self.scene,
+                                edges,
+                                &r.moving,
+                                n,
+                                m.nq,
+                                false,
+                            )
+                        })
+                        .collect();
+                    d.builds += 1;
+                    d.edge = Some((b_n, gp, ges));
+                }
+                let (_, gp, ges) = d.edge.as_mut().unwrap();
+                let ge = irys_diff::gpu::boundary_batch_device(
+                    gp,
+                    ges,
+                    &mut self.scene,
+                    &items,
+                    &THETA_LOOK,
+                    es,
+                );
+                // drop the point-ray frame: the frames and the CPU path render images
+                self.scene.set_points(None);
+                self.scene.set_point_rays(None);
+                tm.edge_trace += t0.elapsed();
+                let t1 = Instant::now();
+                let gi = irys_diff::gpu::pose::interior_batch(
+                    &mut d.interior,
+                    &mut self.scene,
+                    &items,
+                    &THETA_LOOK,
+                    900 + seed,
+                );
                 tm.interior += t1.elapsed();
                 (ge, gi)
             }
