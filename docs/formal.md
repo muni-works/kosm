@@ -336,7 +336,10 @@ No public API in phyz or irys was changed for this work.
 
 1. **phyz-diff: running-cost objective.** Add `Σ_t c_t(s_t)` with
    `∂c_t/∂s_t` injected into the adjoint at `t`. This turns K-frame losses
-   into one pass.
+   into one pass. **Done** on phyz branch `claude/running-cost` (cb52b7f):
+   `RunningCost` + `convex_adjoint_gradient_with`. It is FD-gated through
+   contact and equals the sum of K single-frame adjoints to 1e-9. kosm takes
+   it by `[patch.crates-io]` until a phyz 0.4.x publishes it (§7b).
 2. **phyz-diff: re-export `convex_rollout_objective_and_state`.** It is
    `pub` in `contact_adjoint.rs` but not exported from the root at 0.4.1.
    kosm-diff recovers the final `q` through the objective closure instead.
@@ -580,6 +583,44 @@ Levers in order:
 1. one adjoint per world (phyz);
 2. batched render, one dispatch for all items (irys `render_cameras`);
 3. device edge sampling (irys-fast's `GpuEdges`).
+
+**One adjoint per world** (phyz `RunningCost`, kosm `Plant::vjp_frames`;
+`KOSM_FLEET_PER_FRAME=1` restores the old path).
+- The gradients are unchanged: −0.4609 / +0.9652 against the same CD, the
+  same z.
+- The fit trajectories are identical to the per-frame path.
+
+Mac, N = 64, per step:
+
+| | before | after |
+|---|---|---|
+| adjoint | 1691 ms | 525 ms (3.2×) |
+| GPU, per world-step | 51.7 ms | **28.1 ms** |
+| CPU, per world-step | 97.6 ms | 65.5 ms |
+
+- GPU/CPU at N = 64 is now 2.3×.
+- At N = 1 the adjoint's wall time does not move (62 ms). The four
+  per-frame adjoints already ran in parallel, so the wall time was the
+  400-step one either way. The saving is CPU work, and it shows once
+  worlds outnumber cores.
+
+Where the GPU step goes now (Mac, N = 64, 1.80 s):
+
+| part | ms | share |
+|---|---|---|
+| adjoint | 525 | 29 % |
+| render | 503 | 28 % |
+| host edge sampling | 504 | 28 % |
+| rollouts | 167 | 9 % |
+| light terms | 101 | 6 % |
+
+The adjoint is ~155 µs per step for one free body with no contact. That is
+phyz-diff's central-difference lanes, the next phyz-side lever.
+
+The 3090 N = 64 run succeeded on this attempt: 60/64 within 0.05, median
+0.026, the same pre-registered miss on the median as the Mac. mew was under
+load ~29 for these runs, so its timings ran 2–3× slower than the earlier set
+across the board, and they are not comparable.
 
 The per-item interior staging is O(B²): every item uploads every
 placement. That is harmless at 256 and would matter at thousands.
