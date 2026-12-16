@@ -198,10 +198,7 @@ impl View {
                     }
                     (0.0, 0.0)
                 } else {
-                    (
-                        theta * (x / r) / self.half_w,
-                        theta * (y / r) / self.half_h,
-                    )
+                    (theta * (x / r) / self.half_w, theta * (y / r) / self.half_h)
                 }
             }
         };
@@ -300,7 +297,6 @@ impl Pose {
     fn point(&self) -> Point3 {
         Point3::new(self.centre[0], self.centre[1], self.centre[2])
     }
-
 }
 
 /// What a pass should trace, decided before it runs.
@@ -619,11 +615,7 @@ impl History {
                 let k = 1.0 / c as f32;
                 // The sample, scaled back to the pixel's own ceiling if it is
                 // a firefly. See `set_firefly_cap`.
-                let mut s = [
-                    film.rgb[i * 3],
-                    film.rgb[i * 3 + 1],
-                    film.rgb[i * 3 + 2],
-                ];
+                let mut s = [film.rgb[i * 3], film.rgb[i * 3 + 1], film.rgb[i * 3 + 2]];
                 if let Some(cap) = self.firefly_cap
                     && held >= FIREFLY_WARMUP
                 {
@@ -1567,9 +1559,7 @@ mod tests {
                         continue;
                     };
                     tested += 1;
-                    let off = |v: &View| {
-                        v.ray_dir(px, py).dot(&d).clamp(-1.0, 1.0).acos()
-                    };
+                    let off = |v: &View| v.ray_dir(px, py).dot(&d).clamp(-1.0, 1.0).acos();
                     worst = worst.max(off(&view));
                     worst_other = worst_other.max(off(&other));
                 }
@@ -1609,7 +1599,10 @@ mod tests {
         assert_eq!(flat.projection, Projection::Rectilinear);
         assert_eq!(fish.projection, Projection::Equidistant);
         assert_ne!(flat, fish, "two maps are two views, whatever else matches");
-        assert_eq!(fish.at_size(W * 2, H * 2).projection, Projection::Equidistant);
+        assert_eq!(
+            fish.at_size(W * 2, H * 2).projection,
+            Projection::Equidistant
+        );
         // The pinhole keeps its tangent and the fisheye takes radians.
         assert!((flat.half_h - 22.5f64.to_radians().tan()).abs() < 1e-15);
         assert!((fish.half_h - 22.5f64.to_radians()).abs() < 1e-15);
@@ -1702,7 +1695,10 @@ mod tests {
         };
         // The resolve is the raw accumulated mean: the filter is a different
         // question and would only blur the one being asked here.
-        let plain = PathTraceOptions { denoise: false, ..Default::default() };
+        let plain = PathTraceOptions {
+            denoise: false,
+            ..Default::default()
+        };
         let converge = |cam: &pathtrace::Camera, n: u64| {
             let view = View::of(cam, w, h);
             let mut hist = History::new((w, h));
@@ -1817,15 +1813,38 @@ mod tests {
         }
         // The uncapped mean carries the spike; the capped one is near the four
         // times its own mean it was allowed.
-        assert!(plain.mean[0] > 10.0, "the spike went in whole: {}", plain.mean[0]);
-        assert!(tuned.mean[0] < 1.2, "the cap held it back: {}", tuned.mean[0]);
+        assert!(
+            plain.mean[0] > 10.0,
+            "the spike went in whole: {}",
+            plain.mean[0]
+        );
+        assert!(
+            tuned.mean[0] < 1.2,
+            "the cap held it back: {}",
+            tuned.mean[0]
+        );
 
-        let opts = PathTraceOptions { denoise: true, ..Default::default() };
+        let opts = PathTraceOptions {
+            denoise: true,
+            ..Default::default()
+        };
         let plain_px = plain.resolve(1.0, &opts);
         // With no floor a converged pixel is its own mean, filter or no filter.
-        let raw = History { denoise_floor: 0.0, ..clone_of(&plain) }
-            .resolve(1.0, &PathTraceOptions { denoise: false, ..opts.clone() });
-        assert_eq!(plain_px, raw, "the default resolve leaves a converged pixel alone");
+        let raw = History {
+            denoise_floor: 0.0,
+            ..clone_of(&plain)
+        }
+        .resolve(
+            1.0,
+            &PathTraceOptions {
+                denoise: false,
+                ..opts.clone()
+            },
+        );
+        assert_eq!(
+            plain_px, raw,
+            "the default resolve leaves a converged pixel alone"
+        );
     }
 
     /// A copy of a history, so a resolve can be compared against another
@@ -1871,7 +1890,10 @@ mod tests {
         // a film of zeros tells it every pixel is exact — which is a real
         // failure mode of this tier and not the one under test here.
         h.variance.iter_mut().for_each(|v| *v = 0.05);
-        let opts = PathTraceOptions { denoise: true, ..Default::default() };
+        let opts = PathTraceOptions {
+            denoise: true,
+            ..Default::default()
+        };
 
         let mut with_floor = clone_of(&h);
         with_floor.set_denoise_floor(1.0);

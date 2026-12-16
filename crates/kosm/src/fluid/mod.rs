@@ -32,7 +32,12 @@ pub const DEPTH: f64 = 2.0;
 /// something happens and leaves when it is over.
 pub fn box_half() -> f64 {
     static HALF: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-    *HALF.get_or_init(|| std::env::var("KOSM_BOX").ok().and_then(|v| v.parse().ok()).unwrap_or(1.25))
+    *HALF.get_or_init(|| {
+        std::env::var("KOSM_BOX")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.25)
+    })
 }
 /// Distance from the region's edge, positive inside: the same measure the
 /// sponge, the render blend and the far field's nudge all use.
@@ -48,7 +53,10 @@ pub const SPONGE: f64 = 0.25;
 pub const BLEND: f64 = 0.4;
 /// Frames per second of a recording (KOSM_FPS overrides).
 pub fn fps() -> f64 {
-    std::env::var("KOSM_FPS").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0)
+    std::env::var("KOSM_FPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60.0)
 }
 pub const COPING: f64 = 0.06; // deck height above the water line
 pub const N_WATER: f64 = 1.333;

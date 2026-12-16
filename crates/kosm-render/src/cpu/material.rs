@@ -2425,13 +2425,9 @@ mod tests {
         // 40 mean free paths, against the thin slab's 0.4.
         let (mut through, mut back) = (0.0f64, 0.0f64);
         for _ in 0..trials {
-            let Some(e) = subsurface_walk(
-                &m,
-                Point3::new(0.0, 0.0, 0.0),
-                n,
-                &mut rng,
-                slab_trace(2.0),
-            ) else {
+            let Some(e) =
+                subsurface_walk(&m, Point3::new(0.0, 0.0, 0.0), n, &mut rng, slab_trace(2.0))
+            else {
                 continue;
             };
             if e.normal.z < 0.0 {

@@ -104,7 +104,11 @@ impl Subject {
         Self {
             position,
             velocity,
-            facing: if speed > 1e-9 { flat / speed } else { Vec3::new(0.0, 1.0, 0.0) },
+            facing: if speed > 1e-9 {
+                flat / speed
+            } else {
+                Vec3::new(0.0, 1.0, 0.0)
+            },
             speed,
             lean: 0.0,
         }
@@ -140,14 +144,22 @@ impl Subject {
     /// looking straight up or down.
     fn flat_facing(&self) -> Vec3 {
         let f = Vec3::new(self.facing.x, self.facing.y, 0.0);
-        if f.norm() > 1e-9 { f.normalize() } else { Vec3::new(0.0, 1.0, 0.0) }
+        if f.norm() > 1e-9 {
+            f.normalize()
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        }
     }
 
     /// The body's own right: `facing × ẑ`, horizontal whatever the lean,
     /// which is what a camera that steps sideways wants.
     fn right(&self) -> Vec3 {
         let r = self.flat_facing().cross(&Vec3::z());
-        if r.norm() > 1e-9 { r.normalize() } else { Vec3::new(1.0, 0.0, 0.0) }
+        if r.norm() > 1e-9 {
+            r.normalize()
+        } else {
+            Vec3::new(1.0, 0.0, 0.0)
+        }
     }
 }
 
@@ -170,7 +182,11 @@ pub struct Clearance(Option<Arc<dyn Fn(Vec3) -> Option<f64> + Send + Sync>>);
 
 impl std::fmt::Debug for Clearance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.0.is_some() { "Clearance(fn)" } else { "Clearance(open air)" })
+        f.write_str(if self.0.is_some() {
+            "Clearance(fn)"
+        } else {
+            "Clearance(open air)"
+        })
     }
 }
 
@@ -476,10 +492,7 @@ impl Rig {
 
     /// How [`Lens::see`] finds the subject in a world. Without one it reads
     /// the root free joint ([`Subject::of_free_body`]).
-    pub fn with_subject(
-        mut self,
-        f: impl Fn(&World) -> Subject + Send + Sync + 'static,
-    ) -> Self {
+    pub fn with_subject(mut self, f: impl Fn(&World) -> Subject + Send + Sync + 'static) -> Self {
         self.subject_of = Some(Arc::new(f));
         self
     }
@@ -548,7 +561,14 @@ impl Rig {
 
         let mut fov = Vec3::new(s.fov, 0.0, 0.0);
         let mut fov_v = Vec3::new(s.fov_vel, 0.0, 0.0);
-        spring(&mut fov, &mut fov_v, Vec3::new(fov_want, 0.0, 0.0), Vec3::zeros(), k.omega(), dt);
+        spring(
+            &mut fov,
+            &mut fov_v,
+            Vec3::new(fov_want, 0.0, 0.0),
+            Vec3::zeros(),
+            k.omega(),
+            dt,
+        );
         s.fov = fov.x;
         s.fov_vel = fov_v.x;
 
@@ -692,8 +712,7 @@ impl Rig {
     fn aim_offset(&self, s: &Subject) -> Vec3 {
         let k = &self.knobs;
         let flat = Vec3::new(s.velocity.x, s.velocity.y, 0.0);
-        let base =
-            Vec3::z() * k.aim_up + s.flat_facing() * k.ahead + flat * k.lookahead_s;
+        let base = Vec3::z() * k.aim_up + s.flat_facing() * k.ahead + flat * k.lookahead_s;
         let Some(i) = self.interest else { return base };
         let reach = i.reach.max(1e-6);
         let d = (i.point - s.position).norm();
@@ -715,7 +734,11 @@ impl Rig {
         // The look, rounded ten metres out: a millimetre there is a tenth of
         // a milliradian, far under what the picture can show.
         let d = aim - eye;
-        let dir = if d.norm() > 1e-12 { d.normalize() } else { kosm_render::Vec3::new(0.0, 1.0, 0.0) };
+        let dir = if d.norm() > 1e-12 {
+            d.normalize()
+        } else {
+            kosm_render::Vec3::new(0.0, 1.0, 0.0)
+        };
         let far = eye + dir * (10.0 * u);
         let q = |v: kosm_render::Point3| {
             let step = k.quantum_mm * u / 1000.0;
@@ -752,7 +775,11 @@ impl Lens for Rig {
         };
         let now = world.state().time;
         let s = self.state.get();
-        let dt = if s.started { (now - s.time).max(0.0) } else { 0.0 };
+        let dt = if s.started {
+            (now - s.time).max(0.0)
+        } else {
+            0.0
+        };
         let cam = self.follow(&subject, dt);
         let mut s = self.state.get();
         s.time = now;
@@ -803,7 +830,12 @@ mod tests {
     fn the_arm_stops_at_a_wall() {
         // A wall at y = 0; the subject stands a metre in front of it facing
         // away, so the ideal eye is three metres *into* it.
-        let k = RigKnobs { side: 0.0, up: 0.0, min_z: f64::NEG_INFINITY, ..Default::default() };
+        let k = RigKnobs {
+            side: 0.0,
+            up: 0.0,
+            min_z: f64::NEG_INFINITY,
+            ..Default::default()
+        };
         let rig = Rig::new(k).with_ground(Clearance::half_space(Vec3::new(0.0, -1.0, 0.0), 0.0));
         let s = Subject {
             position: Vec3::new(0.0, -1.0, 0.0),

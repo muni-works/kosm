@@ -50,13 +50,21 @@ impl Profile {
                 [r, z]
             })
             .collect();
-        Self { points, clamp_base: true }
+        Self {
+            points,
+            clamp_base: true,
+        }
     }
 
     /// A straight cylinder of radius `r` and length `len`, free at both ends.
     pub fn cylinder(r: f64, len: f64, segments: usize) -> Self {
-        let points = (0..=segments).map(|i| [r, len * i as f64 / segments as f64]).collect();
-        Self { points, clamp_base: false }
+        let points = (0..=segments)
+            .map(|i| [r, len * i as f64 / segments as f64])
+            .collect();
+        Self {
+            points,
+            clamp_base: false,
+        }
     }
 
     pub fn nodes(&self) -> usize {
@@ -101,7 +109,9 @@ impl ShellMode {
 pub fn ring_hz(radius: f64, thickness: f64, mat: Material, n: u32) -> f64 {
     let n = n as f64;
     let d_over_rho = mat.e / (12.0 * mat.rho * (1.0 - mat.nu * mat.nu));
-    thickness / (radius * radius) * d_over_rho.sqrt() * n * (n * n - 1.0) / (n * n + 1.0).sqrt() / (2.0 * PI)
+    thickness / (radius * radius) * d_over_rho.sqrt() * n * (n * n - 1.0)
+        / (n * n + 1.0).sqrt()
+        / (2.0 * PI)
 }
 
 /// A liquid standing in the bowl to `level` metres above the base.
@@ -131,7 +141,12 @@ const G: [(f64, f64); 4] = [
 
 /// The normal-displacement row over an element's eight dofs at `xi`.
 fn normal_row(len: f64, s: f64, c: f64, xi: f64) -> [f64; 8] {
-    let hm = [1.0 - 3.0 * xi * xi + 2.0 * xi.powi(3), len * (xi - 2.0 * xi * xi + xi.powi(3)), 3.0 * xi * xi - 2.0 * xi.powi(3), len * (-xi * xi + xi.powi(3))];
+    let hm = [
+        1.0 - 3.0 * xi * xi + 2.0 * xi.powi(3),
+        len * (xi - 2.0 * xi * xi + xi.powi(3)),
+        3.0 * xi * xi - 2.0 * xi.powi(3),
+        len * (-xi * xi + xi.powi(3)),
+    ];
     let mut w = [0.0; 8];
     for node in 0..2 {
         let o = node * DOF;
@@ -148,7 +163,13 @@ fn assemble(profile: &Profile, h: f64, mat: Material, n: u32) -> (Vec<f64>, Vec<
     assemble_with(profile, h, mat, n, None)
 }
 
-fn assemble_with(profile: &Profile, h: f64, mat: Material, n: u32, liquid: Option<Liquid>) -> (Vec<f64>, Vec<f64>, usize) {
+fn assemble_with(
+    profile: &Profile,
+    h: f64,
+    mat: Material,
+    n: u32,
+    liquid: Option<Liquid>,
+) -> (Vec<f64>, Vec<f64>, usize) {
     let dim = profile.nodes() * DOF;
     let mut k = vec![0.0; dim * dim];
     let mut m = vec![0.0; dim * dim];
@@ -168,9 +189,24 @@ fn assemble_with(profile: &Profile, h: f64, mat: Material, n: u32, liquid: Optio
             let r = p[0][0] + dr * xi;
             let (n0, n1) = (1.0 - xi, xi);
             let (dn0, dn1) = (-1.0 / len, 1.0 / len);
-            let hm = [1.0 - 3.0 * xi * xi + 2.0 * xi.powi(3), len * (xi - 2.0 * xi * xi + xi.powi(3)), 3.0 * xi * xi - 2.0 * xi.powi(3), len * (-xi * xi + xi.powi(3))];
-            let hd = [(-6.0 * xi + 6.0 * xi * xi) / len, 1.0 - 4.0 * xi + 3.0 * xi * xi, (6.0 * xi - 6.0 * xi * xi) / len, -2.0 * xi + 3.0 * xi * xi];
-            let hdd = [(-6.0 + 12.0 * xi) / (len * len), (-4.0 + 6.0 * xi) / len, (6.0 - 12.0 * xi) / (len * len), (-2.0 + 6.0 * xi) / len];
+            let hm = [
+                1.0 - 3.0 * xi * xi + 2.0 * xi.powi(3),
+                len * (xi - 2.0 * xi * xi + xi.powi(3)),
+                3.0 * xi * xi - 2.0 * xi.powi(3),
+                len * (-xi * xi + xi.powi(3)),
+            ];
+            let hd = [
+                (-6.0 * xi + 6.0 * xi * xi) / len,
+                1.0 - 4.0 * xi + 3.0 * xi * xi,
+                (6.0 * xi - 6.0 * xi * xi) / len,
+                -2.0 * xi + 3.0 * xi * xi,
+            ];
+            let hdd = [
+                (-6.0 + 12.0 * xi) / (len * len),
+                (-4.0 + 6.0 * xi) / len,
+                (6.0 - 12.0 * xi) / (len * len),
+                (-2.0 + 6.0 * xi) / len,
+            ];
 
             // rows over the element's eight dofs [Ur0 Uz0 V0 ψ0 Ur1 Uz1 V1 ψ1]
             let mut u = [0.0; 8];
@@ -220,8 +256,14 @@ fn assemble_with(profile: &Profile, h: f64, mat: Material, n: u32, liquid: Optio
             let f = wg * len * r;
             for i in 0..8 {
                 for j in 0..8 {
-                    let memb = es[i] * es[j] + et[i] * et[j] + nu * (es[i] * et[j] + et[i] * es[j]) + 0.5 * (1.0 - nu) * g[i] * g[j];
-                    let bend = ks[i] * ks[j] + kt[i] * kt[j] + nu * (ks[i] * kt[j] + kt[i] * ks[j]) + 0.5 * (1.0 - nu) * tw[i] * tw[j];
+                    let memb = es[i] * es[j]
+                        + et[i] * et[j]
+                        + nu * (es[i] * et[j] + et[i] * es[j])
+                        + 0.5 * (1.0 - nu) * g[i] * g[j];
+                    let bend = ks[i] * ks[j]
+                        + kt[i] * kt[j]
+                        + nu * (ks[i] * kt[j] + kt[i] * ks[j])
+                        + 0.5 * (1.0 - nu) * tw[i] * tw[j];
                     ke[i][j] += f * (a * memb + d * bend);
                     me[i][j] += f * mat.rho * h * (u[i] * u[j] + v[i] * v[j] + w[i] * w[j]);
                 }
@@ -261,14 +303,29 @@ fn assemble_with(profile: &Profile, h: f64, mat: Material, n: u32, liquid: Optio
 }
 
 /// The `count` lowest modes of wavenumber `n`, lowest first.
-pub fn modes(profile: &Profile, thickness: f64, mat: Material, n: u32, count: usize) -> Vec<ShellMode> {
+pub fn modes(
+    profile: &Profile,
+    thickness: f64,
+    mat: Material,
+    n: u32,
+    count: usize,
+) -> Vec<ShellMode> {
     modes_filled(profile, thickness, mat, n, count, None)
 }
 
 /// [`modes`] with a liquid in the bowl.
-pub fn modes_filled(profile: &Profile, thickness: f64, mat: Material, n: u32, count: usize, liquid: Option<Liquid>) -> Vec<ShellMode> {
+pub fn modes_filled(
+    profile: &Profile,
+    thickness: f64,
+    mat: Material,
+    n: u32,
+    count: usize,
+    liquid: Option<Liquid>,
+) -> Vec<ShellMode> {
     let (k, m, dim) = assemble_with(profile, thickness, mat, n, liquid);
-    let free: Vec<usize> = (0..dim).filter(|&i| !(profile.clamp_base && i < DOF)).collect();
+    let free: Vec<usize> = (0..dim)
+        .filter(|&i| !(profile.clamp_base && i < DOF))
+        .collect();
     let f = free.len();
     let pick = |a: &[f64]| -> Vec<f64> {
         let mut out = vec![0.0; f * f];
@@ -305,7 +362,13 @@ pub fn modes_filled(profile: &Profile, thickness: f64, mat: Material, n: u32, co
             for (row, &gi) in free.iter().enumerate() {
                 shape[gi / DOF][gi % DOF] = vecs[row * f + i];
             }
-            ShellMode { n, m: mi as u32, hz, decay: PI * hz * mat.loss, shape }
+            ShellMode {
+                n,
+                m: mi as u32,
+                hz,
+                decay: PI * hz * mat.loss,
+                shape,
+            }
         })
         .collect()
 }
@@ -352,8 +415,16 @@ pub fn d_hz_d_level(profile: &Profile, mode: &ShellMode, liquid: Liquid) -> f64 
 /// French's empirical fill law for a wine glass (Am. J. Phys. 51, 688, 1983):
 /// `(f₀/f)² = 1 + α (ρ_l R / 5 ρ_g t) (level/H)⁴`, α ≈ 1.25. The published
 /// check the added-mass model is held to.
-pub fn french_ratio(rim_r: f64, height: f64, thickness: f64, rho_glass: f64, rho_liquid: f64, level: f64) -> f64 {
-    let x = 1.0 + 1.25 * rho_liquid * rim_r / (5.0 * rho_glass * thickness) * (level / height).powi(4);
+pub fn french_ratio(
+    rim_r: f64,
+    height: f64,
+    thickness: f64,
+    rho_glass: f64,
+    rho_liquid: f64,
+    level: f64,
+) -> f64 {
+    let x =
+        1.0 + 1.25 * rho_liquid * rim_r / (5.0 * rho_glass * thickness) * (level / height).powi(4);
     1.0 / x.sqrt()
 }
 
@@ -431,7 +502,11 @@ fn jacobi(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
     }
     let norm: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
     for _sweep in 0..60 {
-        let off: f64 = (0..n).flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j))).map(|(i, j)| a[i * n + j].powi(2)).sum::<f64>().sqrt();
+        let off: f64 = (0..n)
+            .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))
+            .map(|(i, j)| a[i * n + j].powi(2))
+            .sum::<f64>()
+            .sqrt();
         if off <= 1e-14 * norm {
             break;
         }
@@ -473,7 +548,15 @@ fn jacobi(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
 /// A tap: a half-sine radial force of `impulse` (N·s) over `contact_s` at
 /// profile point `node`, θ = 0. The pressure a listener hears, mono, as a sum
 /// of the modes' damped sinusoids, peak-normalized to 0.8.
-pub fn strike(modes: &[ShellMode], node: usize, impulse: f64, contact_s: f64, duration: f64, sr: f64, radiation: impl Fn(f64) -> f64) -> Vec<f32> {
+pub fn strike(
+    modes: &[ShellMode],
+    node: usize,
+    impulse: f64,
+    contact_s: f64,
+    duration: f64,
+    sr: f64,
+    radiation: impl Fn(f64) -> f64,
+) -> Vec<f32> {
     let len = (duration * sr) as usize;
     let mut out = vec![0.0f64; len];
     for mode in modes {
@@ -483,7 +566,11 @@ pub fn strike(modes: &[ShellMode], node: usize, impulse: f64, contact_s: f64, du
         let omega = 2.0 * PI * mode.hz;
         // a half-sine pulse's spectrum, normalized to 1 at DC
         let x = omega * contact_s / PI;
-        let pulse = if (x - 1.0).abs() < 1e-9 { PI / 4.0 } else { ((PI * x / 2.0).cos() / (1.0 - x * x)).abs() };
+        let pulse = if (x - 1.0).abs() < 1e-9 {
+            PI / 4.0
+        } else {
+            ((PI * x / 2.0).cos() / (1.0 - x * x)).abs()
+        };
         // modal velocity amplitude after an impulse: P φ(node) for a mass-normalized φ;
         // radiated pressure goes as surface acceleration, ω v, through √σ
         let amp = impulse * pulse * mode.radial(node).abs() * omega * radiation(mode.hz).sqrt();
@@ -523,7 +610,14 @@ pub struct Rub {
 
 impl Default for Rub {
     fn default() -> Self {
-        Self { speed: 0.08, normal: 1.0, mu_static: 0.9, mu_kinetic: 0.4, v0: 0.01, pad: 2.0 }
+        Self {
+            speed: 0.08,
+            normal: 1.0,
+            mu_static: 0.9,
+            mu_kinetic: 0.4,
+            v0: 0.01,
+            pad: 2.0,
+        }
     }
 }
 
@@ -558,7 +652,16 @@ pub struct Rubbed {
 /// by shearing its skin; that compliance is not modelled.
 /// Output is the rim's radial acceleration at θ = 0 through each mode's
 /// radiation efficiency.
-pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, seconds: f64, sr: f64, radiation: impl Fn(f64) -> f64) -> Rubbed {
+pub fn rub(
+    modes: &[ShellMode],
+    rim: usize,
+    rim_r: f64,
+    watch: usize,
+    rub: Rub,
+    seconds: f64,
+    sr: f64,
+    radiation: impl Fn(f64) -> f64,
+) -> Rubbed {
     const SUB: usize = 16;
     let dt = 1.0 / (sr * SUB as f64);
     let root_pi = PI.sqrt();
@@ -567,7 +670,14 @@ pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, 
         .map(|m| {
             let w = 2.0 * PI * m.hz;
             // physically mass-normalized shapes: the solver left out ∫cos² = π
-            (w, 2.0 * m.decay, m.shape[rim][2] / root_pi, m.shape[rim][0] / root_pi, radiation(m.hz).sqrt(), m.n == 2 && m.m == 0)
+            (
+                w,
+                2.0 * m.decay,
+                m.shape[rim][2] / root_pi,
+                m.shape[rim][0] / root_pi,
+                radiation(m.hz).sqrt(),
+                m.n == 2 && m.m == 0,
+            )
         })
         .collect();
     let nf: Vec<f64> = modes.iter().map(|m| m.n as f64).collect();
@@ -593,10 +703,12 @@ pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, 
         }
         // the glass's tangential velocity under the finger, before friction
         let basis = |j: usize| ((nf[j] * theta).sin(), -(nf[j] * theta).cos());
-        let vg: f64 = (0..k.len()).map(|j| {
-            let (bc, bs) = basis(j);
-            k[j].2 * (v[j][0] * bc + v[j][1] * bs)
-        }).sum();
+        let vg: f64 = (0..k.len())
+            .map(|j| {
+                let (bc, bs) = basis(j);
+                k[j].2 * (v[j][0] * bc + v[j][1] * bs)
+            })
+            .sum();
         let u_free = rub.speed - vg;
         // the impulse friction delivers this step, along the finger's motion
         let hold = u_free / (g * dt); // force that would stop the slip outright
@@ -618,10 +730,12 @@ pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, 
             sgn * rub.normal * mu(0.5 * (lo + hi))
         };
         // the pad: radial velocity under the finger, cos/sin nθ halves
-        let wr: f64 = (0..k.len()).map(|j| {
-            let (c, s) = ((nf[j] * theta).cos(), (nf[j] * theta).sin());
-            k[j].3 * (v[j][0] * c + v[j][1] * s)
-        }).sum();
+        let wr: f64 = (0..k.len())
+            .map(|j| {
+                let (c, s) = ((nf[j] * theta).cos(), (nf[j] * theta).sin());
+                k[j].3 * (v[j][0] * c + v[j][1] * s)
+            })
+            .sum();
         let pad = -rub.pad * wr;
         for j in 0..k.len() {
             let (bc, bs) = basis(j);
@@ -633,9 +747,18 @@ pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, 
         }
         if i % SUB == SUB - 1 {
             // radial acceleration at θ = 0: only the cos half of each pair shows there
-            let p: f64 = k.iter().enumerate().map(|(j, m)| -m.0 * m.0 * q[j][0] * m.3 * m.4).sum();
+            let p: f64 = k
+                .iter()
+                .enumerate()
+                .map(|(j, m)| -m.0 * m.0 * q[j][0] * m.3 * m.4)
+                .sum();
             audio.push(p);
-            let a: f64 = k.iter().enumerate().filter(|(_, m)| m.5).map(|(j, _)| (q[j][0].hypot(q[j][1])) * watch_r[j].abs()).sum();
+            let a: f64 = k
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.5)
+                .map(|(j, _)| (q[j][0].hypot(q[j][1])) * watch_r[j].abs())
+                .sum();
             amplitude.push(a);
         }
     }
@@ -645,7 +768,11 @@ pub fn rub(modes: &[ShellMode], rim: usize, rim_r: f64, watch: usize, rub: Rub, 
         audio: audio.iter().map(|&x| (x * gain) as f32).collect(),
         amplitude,
         stick: stuck as f64 / (steps * SUB).max(1) as f64,
-        modal: k.iter().enumerate().map(|(j, m)| q[j][0].hypot(q[j][1]) * m.3.abs()).collect(),
+        modal: k
+            .iter()
+            .enumerate()
+            .map(|(j, m)| q[j][0].hypot(q[j][1]) * m.3.abs())
+            .collect(),
     }
 }
 
@@ -662,27 +789,42 @@ mod tests {
             let got = modes(&cyl, h, GLASS, n, 1)[0].hz;
             let want = ring_hz(r, h, GLASS, n);
             let err = (got - want).abs() / want;
-            assert!(err < 0.02, "n={n}: {got:.1} Hz vs Rayleigh {want:.1} Hz ({:.2}%)", err * 100.0);
+            assert!(
+                err < 0.02,
+                "n={n}: {got:.1} Hz vs Rayleigh {want:.1} Hz ({:.2}%)",
+                err * 100.0
+            );
         }
     }
 
     #[test]
     fn rigid_motion_costs_nothing() {
-        let bowl = Profile { clamp_base: false, ..Profile::goblet(0.04, 0.09, 0.005, 24) };
+        let bowl = Profile {
+            clamp_base: false,
+            ..Profile::goblet(0.04, 0.09, 0.005, 24)
+        };
         let nodes = bowl.nodes();
         // n = 1 lateral translation: U_r = 1, V = −1; n = 0 axial: U_z = 1
         for (n, q) in [(1u32, [1.0, 0.0, -1.0, 0.0]), (0u32, [0.0, 1.0, 0.0, 0.0])] {
             let (k, _, dim) = assemble(&bowl, 1.2e-3, GLASS, n);
             let x: Vec<f64> = (0..nodes).flat_map(|_| q).collect();
-            let energy: f64 = (0..dim).map(|i| x[i] * (0..dim).map(|j| k[i * dim + j] * x[j]).sum::<f64>()).sum();
+            let energy: f64 = (0..dim)
+                .map(|i| x[i] * (0..dim).map(|j| k[i * dim + j] * x[j]).sum::<f64>())
+                .sum();
             let scale: f64 = (0..dim).map(|i| k[i * dim + i]).sum();
-            assert!(energy.abs() < 1e-9 * scale, "n={n}: rigid energy {energy:e} vs trace {scale:e}");
+            assert!(
+                energy.abs() < 1e-9 * scale,
+                "n={n}: rigid energy {energy:e} vs trace {scale:e}"
+            );
         }
     }
 
     fn filled(level: f64) -> ShellMode {
         let bowl = Profile::goblet(0.04, 0.09, 0.005, 30);
-        let wine = Liquid { density: 992.0, level };
+        let wine = Liquid {
+            density: 992.0,
+            level,
+        };
         modes_filled(&bowl, 1.2e-3, GLASS, 2, 1, Some(wine)).remove(0)
     }
 
@@ -690,14 +832,28 @@ mod tests {
     fn the_note_falls_as_the_glass_fills() {
         let empty = filled(0.0).hz;
         let hz: Vec<f64> = (0..=8).map(|i| filled(0.01 * i as f64).hz).collect();
-        assert!(hz.windows(2).all(|w| w[1] <= w[0] + 1e-9), "monotone: {hz:?}");
-        eprintln!("fill law: {:?}", hz.iter().map(|h| h / empty).collect::<Vec<_>>());
+        assert!(
+            hz.windows(2).all(|w| w[1] <= w[0] + 1e-9),
+            "monotone: {hz:?}"
+        );
+        eprintln!(
+            "fill law: {:?}",
+            hz.iter().map(|h| h / empty).collect::<Vec<_>>()
+        );
         // the bottom half moves the oval least; each centimetre near the rim more
         assert!(hz[4] / empty > 0.9, "half full: {:.3}", hz[4] / empty);
-        assert!(hz[7] - hz[8] > hz[3] - hz[4], "steeper near the rim: {hz:?}");
+        assert!(
+            hz[7] - hz[8] > hz[3] - hz[4],
+            "steeper near the rim: {hz:?}"
+        );
         for (i, h) in hz.iter().enumerate() {
             let want = french_ratio(0.04, 0.09, 1.2e-3, GLASS.rho, 992.0, 0.01 * i as f64);
-            assert!((h / empty - want).abs() < 0.08, "{} cm: {:.3} vs French {want:.3}", i, h / empty);
+            assert!(
+                (h / empty - want).abs() < 0.08,
+                "{} cm: {:.3} vs French {want:.3}",
+                i,
+                h / empty
+            );
         }
     }
 
@@ -705,42 +861,80 @@ mod tests {
     fn the_adjoint_agrees_with_central_differences() {
         let bowl = Profile::goblet(0.04, 0.09, 0.005, 30);
         for level in [0.045, 0.062, 0.078] {
-            let wine = Liquid { density: 992.0, level };
+            let wine = Liquid {
+                density: 992.0,
+                level,
+            };
             let adj = d_hz_d_level(&bowl, &filled(level), wine);
             let h = 1e-5;
             let fd = (filled(level + h).hz - filled(level - h).hz) / (2.0 * h);
-            assert!((adj - fd).abs() / fd.abs() < 0.01, "level {level}: adjoint {adj:.2} vs fd {fd:.2} Hz/m");
+            assert!(
+                (adj - fd).abs() / fd.abs() < 0.01,
+                "level {level}: adjoint {adj:.2} vs fd {fd:.2} Hz/m"
+            );
         }
     }
 
     #[test]
     fn a_rubbed_rim_sings_at_its_oval_mode() {
         let bowl = Profile::goblet(0.04, 0.09, 0.005, 30);
-        let bank: Vec<ShellMode> = (2..=3).flat_map(|n| modes(&bowl, 1.2e-3, GLASS, n, 1)).collect();
+        let bank: Vec<ShellMode> = (2..=3)
+            .flat_map(|n| modes(&bowl, 1.2e-3, GLASS, n, 1))
+            .collect();
         let note = bank[0].hz;
         let sr = 44_100.0;
-        let out = rub(&bank, bowl.nodes() - 2, 0.04, bowl.nodes() - 2, Rub::default(), 1.5, sr, |_| 1.0);
+        let out = rub(
+            &bank,
+            bowl.nodes() - 2,
+            0.04,
+            bowl.nodes() - 2,
+            Rub::default(),
+            1.5,
+            sr,
+            |_| 1.0,
+        );
         // it grows from rest and holds
         let early = out.amplitude[(0.05 * sr) as usize];
         let late = out.amplitude[out.amplitude.len() - 1];
-        assert!(late > 10.0 * early.max(1e-12), "self-excited: {early:e} → {late:e}");
+        assert!(
+            late > 10.0 * early.max(1e-12),
+            "self-excited: {early:e} → {late:e}"
+        );
         // at the (2,0) frequency: count zero crossings over the last half second
         let tail = &out.audio[out.audio.len() - (0.5 * sr) as usize..];
-        let crossings = tail.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        let crossings = tail
+            .windows(2)
+            .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+            .count();
         let hz = crossings as f64 / 2.0 / 0.5;
-        assert!((hz - note).abs() / note < 0.02, "sings at {hz:.1} Hz, the oval is {note:.1} Hz");
+        assert!(
+            (hz - note).abs() / note < 0.02,
+            "sings at {hz:.1} Hz, the oval is {note:.1} Hz"
+        );
         // and saturates: the friction curve flattens as the slip swings, so
         // the ring settles instead of running away
         let mid = out.amplitude[(1.0 * sr) as usize];
-        eprintln!("rub: {early:e} → {mid:e} → {late:e} m, stick {:.3}", out.stick);
-        assert!((late / mid - 1.0).abs() < 0.2, "settled: {mid:e} → {late:e}");
+        eprintln!(
+            "rub: {early:e} → {mid:e} → {late:e} m, stick {:.3}",
+            out.stick
+        );
+        assert!(
+            (late / mid - 1.0).abs() < 0.2,
+            "settled: {mid:e} → {late:e}"
+        );
     }
 
     #[test]
     fn a_goblet_sings_in_the_audible_band_and_converges() {
         let coarse = modes(&Profile::goblet(0.04, 0.09, 0.005, 30), 1.2e-3, GLASS, 2, 1)[0].hz;
         let fine = modes(&Profile::goblet(0.04, 0.09, 0.005, 60), 1.2e-3, GLASS, 2, 1)[0].hz;
-        assert!((300.0..1500.0).contains(&fine), "the (2,0) note is {fine:.0} Hz");
-        assert!((coarse - fine).abs() / fine < 0.01, "mesh: {coarse:.1} → {fine:.1} Hz");
+        assert!(
+            (300.0..1500.0).contains(&fine),
+            "the (2,0) note is {fine:.0} Hz"
+        );
+        assert!(
+            (coarse - fine).abs() / fine < 0.01,
+            "mesh: {coarse:.1} → {fine:.1} Hz"
+        );
     }
 }

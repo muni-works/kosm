@@ -73,13 +73,22 @@ struct Frame {
 
 impl Frame {
     fn identity() -> Self {
-        Self { rot: Mat3::identity(), pos: Vec3::zeros() }
+        Self {
+            rot: Mat3::identity(),
+            pos: Vec3::zeros(),
+        }
     }
     fn then_translate(self, o: Vec3) -> Self {
-        Self { rot: self.rot, pos: self.pos + self.rot * o }
+        Self {
+            rot: self.rot,
+            pos: self.pos + self.rot * o,
+        }
     }
     fn then_rotate(self, r: Mat3) -> Self {
-        Self { rot: self.rot * r, pos: self.pos }
+        Self {
+            rot: self.rot * r,
+            pos: self.pos,
+        }
     }
     fn apply(&self, p: Vec3) -> Vec3 {
         self.rot * p + self.pos
@@ -95,11 +104,18 @@ impl Frame {
 
 /// vcad `Rotate` is Euler XYZ in degrees: X first, then Y, then Z.
 fn euler_xyz_deg(a: &vcad_ir::Vec3) -> Mat3 {
-    Mat3::rotation_z(a.z.to_radians()) * Mat3::rotation_y(a.y.to_radians()) * Mat3::rotation_x(a.x.to_radians())
+    Mat3::rotation_z(a.z.to_radians())
+        * Mat3::rotation_y(a.y.to_radians())
+        * Mat3::rotation_x(a.x.to_radians())
 }
 
 pub fn colliders_from_document(doc: &Document) -> anyhow::Result<Derived> {
-    let mut out = Derived { colliders: Vec::new(), warnings: Vec::new(), notes: Vec::new(), removed: Vec::new() };
+    let mut out = Derived {
+        colliders: Vec::new(),
+        warnings: Vec::new(),
+        notes: Vec::new(),
+        removed: Vec::new(),
+    };
     let mut cache = HashMap::new();
     for root in &doc.roots {
         walk(doc, root.root, Frame::identity(), &mut out, &mut cache)?;
@@ -109,33 +125,67 @@ pub fn colliders_from_document(doc: &Document) -> anyhow::Result<Derived> {
 
 type Cache = HashMap<NodeId, Option<vcad_kernel::Solid>>;
 
-fn walk(doc: &Document, id: NodeId, frame: Frame, out: &mut Derived, cache: &mut Cache) -> anyhow::Result<()> {
-    let node = doc.nodes.get(&id).ok_or_else(|| anyhow::anyhow!("node {id} missing"))?;
+fn walk(
+    doc: &Document,
+    id: NodeId,
+    frame: Frame,
+    out: &mut Derived,
+    cache: &mut Cache,
+) -> anyhow::Result<()> {
+    let node = doc
+        .nodes
+        .get(&id)
+        .ok_or_else(|| anyhow::anyhow!("node {id} missing"))?;
     let name = || node.name.clone().unwrap_or_else(|| format!("node {id}"));
     match &node.op {
         CsgOp::Union { left, right } => {
             walk(doc, *left, frame, out, cache)?;
             walk(doc, *right, frame, out, cache)
         }
-        CsgOp::Translate { child, offset } => {
-            walk(doc, *child, frame.then_translate(Vec3::new(offset.x, offset.y, offset.z)), out, cache)
-        }
-        CsgOp::Rotate { child, angles } => walk(doc, *child, frame.then_rotate(euler_xyz_deg(angles)), out, cache),
+        CsgOp::Translate { child, offset } => walk(
+            doc,
+            *child,
+            frame.then_translate(Vec3::new(offset.x, offset.y, offset.z)),
+            out,
+            cache,
+        ),
+        CsgOp::Rotate { child, angles } => walk(
+            doc,
+            *child,
+            frame.then_rotate(euler_xyz_deg(angles)),
+            out,
+            cache,
+        ),
         // Patterns are unions of transformed copies, so they are exact here.
         // Both mirror `vcad_kernel::Solid::{linear,circular}_pattern`: copy 0 is
         // the child itself; copy i is offset by i·spacing, or turned by
         // i·(angle/count) about the axis through `axis_origin`.
-        CsgOp::LinearPattern { child, direction, count, spacing } => {
+        CsgOp::LinearPattern {
+            child,
+            direction,
+            count,
+            spacing,
+        } => {
             let d = Vec3::new(direction.x, direction.y, direction.z);
             let n = d.norm();
             let copies = if *count < 2 || n < 1e-12 { 1 } else { *count };
             for i in 0..copies {
-                let step = if n < 1e-12 { Vec3::zeros() } else { d * (spacing * i as f64 / n) };
+                let step = if n < 1e-12 {
+                    Vec3::zeros()
+                } else {
+                    d * (spacing * i as f64 / n)
+                };
                 walk(doc, *child, frame.then_translate(step), out, cache)?;
             }
             Ok(())
         }
-        CsgOp::CircularPattern { child, axis_origin, axis_dir, count, angle_deg } => {
+        CsgOp::CircularPattern {
+            child,
+            axis_origin,
+            axis_dir,
+            count,
+            angle_deg,
+        } => {
             let axis = Vec3::new(axis_dir.x, axis_dir.y, axis_dir.z);
             let o = Vec3::new(axis_origin.x, axis_origin.y, axis_origin.z);
             let n = axis.norm();
@@ -144,7 +194,10 @@ fn walk(doc: &Document, id: NodeId, frame: Frame, out: &mut Derived, cache: &mut
             for i in 0..copies {
                 let r = Mat3::rotation_axis(axis / n, step * i as f64);
                 // p ↦ o + R (p − o): a rotation about the off-origin axis.
-                let f = Frame { rot: frame.rot * r, pos: frame.apply(o - r * o) };
+                let f = Frame {
+                    rot: frame.rot * r,
+                    pos: frame.apply(o - r * o),
+                };
                 walk(doc, *child, f, out, cache)?;
             }
             Ok(())
@@ -153,18 +206,29 @@ fn walk(doc: &Document, id: NodeId, frame: Frame, out: &mut Derived, cache: &mut
         // cylinder's base is at z = 0, the sphere is centred.
         CsgOp::Cube { size } => {
             let half = Vec3::new(size.x, size.y, size.z) * (0.5 * MM);
-            out.colliders.push(frame.instance(Geometry::Box { half_extents: half }, Vec3::new(size.x, size.y, size.z) * 0.5));
+            out.colliders.push(frame.instance(
+                Geometry::Box { half_extents: half },
+                Vec3::new(size.x, size.y, size.z) * 0.5,
+            ));
             Ok(())
         }
         CsgOp::Cylinder { radius, height, .. } => {
             out.colliders.push(frame.instance(
-                Geometry::Cylinder { radius: radius * MM, height: height * MM },
+                Geometry::Cylinder {
+                    radius: radius * MM,
+                    height: height * MM,
+                },
                 Vec3::new(0.0, 0.0, height * 0.5),
             ));
             Ok(())
         }
         CsgOp::Sphere { radius, .. } => {
-            out.colliders.push(frame.instance(Geometry::Sphere { radius: radius * MM }, Vec3::zeros()));
+            out.colliders.push(frame.instance(
+                Geometry::Sphere {
+                    radius: radius * MM,
+                },
+                Vec3::zeros(),
+            ));
             Ok(())
         }
         CsgOp::Empty => Ok(()),
@@ -175,7 +239,12 @@ fn walk(doc: &Document, id: NodeId, frame: Frame, out: &mut Derived, cache: &mut
         CsgOp::Intersection { .. } => carve(doc, id, Vec::new(), frame, &name(), out, cache),
         other => {
             let kind = format!("{other:?}");
-            let kind = kind.split(' ').next().unwrap_or("?").trim_end_matches('{').to_string();
+            let kind = kind
+                .split(' ')
+                .next()
+                .unwrap_or("?")
+                .trim_end_matches('{')
+                .to_string();
             hull_fallback(doc, id, frame, &name(), &kind, out, cache)
         }
     }
@@ -208,7 +277,9 @@ fn carve(
     out: &mut Derived,
     cache: &mut Cache,
 ) -> anyhow::Result<()> {
-    let Some(solid) = vcad_eval::evaluate_node(id, &doc.nodes, cache).map_err(|e| anyhow::anyhow!("{e:?}"))? else {
+    let Some(solid) =
+        vcad_eval::evaluate_node(id, &doc.nodes, cache).map_err(|e| anyhow::anyhow!("{e:?}"))?
+    else {
         return Ok(());
     };
     let mesh = solid.to_mesh(SEGMENTS);
@@ -224,7 +295,10 @@ fn carve(
     if concave <= INTRUSION_TOL {
         let faces = hull_faces(&pts);
         if !faces.is_empty() {
-            out.notes.push(format!("'{name}' is convex to {:.3} mm: one exact hull collider", concave / MM));
+            out.notes.push(format!(
+                "'{name}' is convex to {:.3} mm: one exact hull collider",
+                concave / MM
+            ));
             out.colliders.push(mesh_instance(pts, faces));
             return Ok(());
         }
@@ -236,7 +310,8 @@ fn carve(
     // piece would hide.
     let mut cuts: Vec<Cut> = Vec::new();
     for sub in &subtrahends {
-        let Some(solid) = vcad_eval::evaluate_node(*sub, &doc.nodes, cache).map_err(|e| anyhow::anyhow!("{e:?}"))?
+        let Some(solid) = vcad_eval::evaluate_node(*sub, &doc.nodes, cache)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?
         else {
             continue;
         };
@@ -250,7 +325,11 @@ fn carve(
         // A non-convex intersection, or a difference by nothing: no hole to
         // place sectors around and nothing to check against. A hull is all we
         // can justify.
-        let kind = if subtrahends.is_empty() { "Intersection" } else { "Difference" };
+        let kind = if subtrahends.is_empty() {
+            "Intersection"
+        } else {
+            "Difference"
+        };
         return hull_fallback(doc, id, frame, name, kind, out, cache);
     }
 
@@ -268,7 +347,10 @@ fn carve(
                 intrusion / MM
             ));
             for (_, tris) in cuts {
-                out.removed.push(Removed { tris, pieces: pieces.clone() });
+                out.removed.push(Removed {
+                    tris,
+                    pieces: pieces.clone(),
+                });
             }
             Ok(())
         }
@@ -277,7 +359,10 @@ fn carve(
 }
 
 fn mesh_instance(vertices: Vec<Vec3>, faces: Vec<[usize; 3]>) -> GeomInstance {
-    GeomInstance::new(Geometry::Mesh { vertices, faces }, SpatialTransform::identity())
+    GeomInstance::new(
+        Geometry::Mesh { vertices, faces },
+        SpatialTransform::identity(),
+    )
 }
 
 /// The old behaviour: one collider that is the convex hull of the subtree's
@@ -291,14 +376,22 @@ fn hull_fallback(
     out: &mut Derived,
     cache: &mut Cache,
 ) -> anyhow::Result<()> {
-    let Some(solid) = vcad_eval::evaluate_node(id, &doc.nodes, cache).map_err(|e| anyhow::anyhow!("{e:?}"))? else {
+    let Some(solid) =
+        vcad_eval::evaluate_node(id, &doc.nodes, cache).map_err(|e| anyhow::anyhow!("{e:?}"))?
+    else {
         return Ok(());
     };
     let mesh = solid.to_mesh(24);
-    let vertices: Vec<Vec3> =
-        mesh.vertices.chunks(3).map(|v| frame.apply(Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64)) * MM).collect();
-    let faces: Vec<[usize; 3]> =
-        mesh.indices.chunks(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
+    let vertices: Vec<Vec3> = mesh
+        .vertices
+        .chunks(3)
+        .map(|v| frame.apply(Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64)) * MM)
+        .collect();
+    let faces: Vec<[usize; 3]> = mesh
+        .indices
+        .chunks(3)
+        .map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
+        .collect();
     out.warnings.push(format!(
         "'{name}' is a {kind}: collider is the convex hull of its {} tessellated vertices",
         vertices.len()
@@ -363,7 +456,10 @@ fn decompose(pts: &[Vec3], tris: &[Tri], cuts: &[Cut]) -> Option<(Vec<Piece>, St
     let mut candidates: Vec<(String, Vec<Sector>)> = Vec::new();
     for (c, (cut_pts, _)) in cuts.iter().enumerate() {
         let (lo, hi) = bounds(cut_pts);
-        candidates.push((format!("a grid on cut {c}'s bounding box"), grid_sectors(lo, hi)));
+        candidates.push((
+            format!("a grid on cut {c}'s bounding box"),
+            grid_sectors(lo, hi),
+        ));
     }
     for n in SECTOR_COUNTS {
         for (c, (cut_pts, _)) in cuts.iter().enumerate() {
@@ -419,7 +515,11 @@ fn intrusion_of(pieces: &[Piece], cuts: &[Cut]) -> Option<f64> {
 
 /// Every sampled point of the solid's surface must lie inside (or on) a piece.
 fn covers(pieces: &[Piece], samples: &[Vec3]) -> bool {
-    samples.iter().all(|p| pieces.iter().any(|(hp, hf)| hull_signed_distance(hp, hf, *p) <= INTRUSION_TOL))
+    samples.iter().all(|p| {
+        pieces
+            .iter()
+            .any(|(hp, hf)| hull_signed_distance(hp, hf, *p) <= INTRUSION_TOL)
+    })
 }
 
 fn unit(axis: usize) -> Vec3 {
@@ -574,7 +674,10 @@ fn surface_samples(tris: &[Tri]) -> Vec<Vec3> {
     for t in tris.iter().step_by(stride) {
         for i in 0..=N {
             for j in 0..=(N - i) {
-                out.push(t[0] + (t[1] - t[0]) * (i as f64 / N as f64) + (t[2] - t[0]) * (j as f64 / N as f64));
+                out.push(
+                    t[0] + (t[1] - t[0]) * (i as f64 / N as f64)
+                        + (t[2] - t[0]) * (j as f64 / N as f64),
+                );
             }
         }
     }
@@ -588,12 +691,18 @@ fn surface_samples(tris: &[Tri]) -> Vec<Vec3> {
 /// Flat f32 vcad mesh (mm, local) → deduplicated points and triangles in body
 /// coordinates (metres).
 fn to_body(frame: &Frame, vertices: &[f32], indices: &[u32]) -> (Vec<Vec3>, Vec<Tri>) {
-    let pts: Vec<Vec3> =
-        vertices.chunks(3).map(|v| frame.apply(Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64)) * MM).collect();
+    let pts: Vec<Vec3> = vertices
+        .chunks(3)
+        .map(|v| frame.apply(Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64)) * MM)
+        .collect();
     let tris = indices
         .chunks(3)
         .filter_map(|t| {
-            let (a, b, c) = (*t.first()? as usize, *t.get(1)? as usize, *t.get(2)? as usize);
+            let (a, b, c) = (
+                *t.first()? as usize,
+                *t.get(1)? as usize,
+                *t.get(2)? as usize,
+            );
             Some([*pts.get(a)?, *pts.get(b)?, *pts.get(c)?])
         })
         .collect();
@@ -606,7 +715,10 @@ fn dedup(pts: &[Vec3]) -> Vec<Vec3> {
         (q(p.x), q(p.y), q(p.z))
     };
     let mut seen = HashSet::new();
-    pts.iter().filter(|p| seen.insert(key(p))).copied().collect()
+    pts.iter()
+        .filter(|p| seen.insert(key(p)))
+        .copied()
+        .collect()
 }
 
 /// One component of a vector, by axis index.
@@ -724,7 +836,11 @@ fn depth_inside(tris: &[Tri], p: Vec3) -> f64 {
     if !inside(tris, p) {
         return 0.0;
     }
-    tris.iter().map(|t| dist2_tri(p, t)).fold(f64::MAX, f64::min).max(0.0).sqrt()
+    tris.iter()
+        .map(|t| dist2_tri(p, t))
+        .fold(f64::MAX, f64::min)
+        .max(0.0)
+        .sqrt()
 }
 
 /// Outward-wound hull faces of a small point set, by brute force: a triple is a
@@ -839,11 +955,24 @@ pub fn verify_against_mesh(doc: &Document, derived: &Derived) -> anyhow::Result<
     let verts: Vec<Vec3> = scene
         .parts
         .iter()
-        .flat_map(|p| p.mesh.positions.chunks(3).map(|v| Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64) * MM).collect::<Vec<_>>())
+        .flat_map(|p| {
+            p.mesh
+                .positions
+                .chunks(3)
+                .map(|v| Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64) * MM)
+                .collect::<Vec<_>>()
+        })
         .collect();
     anyhow::ensure!(!verts.is_empty(), "document tessellated to nothing");
 
-    let mut dirs = vec![Vec3::x(), Vec3::y(), Vec3::z(), -Vec3::x(), -Vec3::y(), -Vec3::z()];
+    let mut dirs = vec![
+        Vec3::x(),
+        Vec3::y(),
+        Vec3::z(),
+        -Vec3::x(),
+        -Vec3::y(),
+        -Vec3::z(),
+    ];
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             for sz in [-1.0, 1.0] {
@@ -895,10 +1024,21 @@ fn to_collision_geometry(g: &Geometry) -> phyz_collision::Geometry {
     use phyz_collision::Geometry as C;
     match g {
         Geometry::Sphere { radius } => C::Sphere { radius: *radius },
-        Geometry::Capsule { radius, length } => C::Capsule { radius: *radius, length: *length },
-        Geometry::Box { half_extents } => C::Box { half_extents: *half_extents },
-        Geometry::Cylinder { radius, height } => C::Cylinder { radius: *radius, height: *height },
-        Geometry::Mesh { vertices, faces } => C::Mesh { vertices: vertices.clone(), faces: faces.clone() },
+        Geometry::Capsule { radius, length } => C::Capsule {
+            radius: *radius,
+            length: *length,
+        },
+        Geometry::Box { half_extents } => C::Box {
+            half_extents: *half_extents,
+        },
+        Geometry::Cylinder { radius, height } => C::Cylinder {
+            radius: *radius,
+            height: *height,
+        },
+        Geometry::Mesh { vertices, faces } => C::Mesh {
+            vertices: vertices.clone(),
+            faces: faces.clone(),
+        },
         Geometry::Plane { normal } => C::Plane { normal: *normal },
     }
 }
@@ -939,7 +1079,8 @@ mod tests {
 
     /// A 100×80×10 plate with a 12 mm bore straight through it at (50, 40).
     fn holed_plate(b: &Builder) -> Shape {
-        b.cube(100.0, 80.0, 10.0).difference(b.cylinder(12.0, 20.0).at(50.0, 40.0, -5.0))
+        b.cube(100.0, 80.0, 10.0)
+            .difference(b.cylinder(12.0, 20.0).at(50.0, 40.0, -5.0))
     }
 
     /// The cup `sims/marble` models as a bore and a slot, at its own numbers:
@@ -949,9 +1090,11 @@ mod tests {
         let cup_big = cup_r + cup_wall;
         // Mouth first, then the bore — see `sims/marble/scene.rs::cup_hollow`
         // for why the order is load-bearing under vcad 0.10.
-        let mouth = b
-            .boxed(1.4444 * cup_big, 1.6630 * cup_big, 1.2 * cup_h)
-            .at(cup_x - 1.2778 * cup_big, 0.0, 0.5 * cup_h);
+        let mouth = b.boxed(1.4444 * cup_big, 1.6630 * cup_big, 1.2 * cup_h).at(
+            cup_x - 1.2778 * cup_big,
+            0.0,
+            0.5 * cup_h,
+        );
         b.cylinder(cup_big, cup_h)
             .at(cup_x, 0.0, 0.0)
             .difference(mouth)
@@ -961,9 +1104,21 @@ mod tests {
     #[test]
     fn hollow_cylinder_decomposes_and_leaves_the_bore_empty() {
         let d = derive(hollow_cylinder);
-        assert!(d.warnings.is_empty(), "should not have fallen back: {:?}", d.warnings);
-        assert!(d.colliders.len() >= 6, "expected a ring of pieces, got {}", d.colliders.len());
-        assert_eq!(hulls(&d).len(), d.colliders.len(), "every piece should be a hull");
+        assert!(
+            d.warnings.is_empty(),
+            "should not have fallen back: {:?}",
+            d.warnings
+        );
+        assert!(
+            d.colliders.len() >= 6,
+            "expected a ring of pieces, got {}",
+            d.colliders.len()
+        );
+        assert_eq!(
+            hulls(&d).len(),
+            d.colliders.len(),
+            "every piece should be a hull"
+        );
 
         // The tube's axis runs from z = 0 to z = 30 mm. No piece may contain a
         // point on it: that is the bore.
@@ -977,23 +1132,42 @@ mod tests {
             }
         }
         let worst = verify_no_intrusion(&d);
-        assert!(worst < INTRUSION_TOL, "pieces reach {:.4} mm into the bore", worst / MM);
+        assert!(
+            worst < INTRUSION_TOL,
+            "pieces reach {:.4} mm into the bore",
+            worst / MM
+        );
     }
 
     #[test]
     fn plate_with_a_through_hole_keeps_the_hole() {
         let d = derive(holed_plate);
-        assert!(d.warnings.is_empty(), "should not have fallen back: {:?}", d.warnings);
-        assert!(d.colliders.len() >= 6, "expected several pieces, got {}", d.colliders.len());
+        assert!(
+            d.warnings.is_empty(),
+            "should not have fallen back: {:?}",
+            d.warnings
+        );
+        assert!(
+            d.colliders.len() >= 6,
+            "expected several pieces, got {}",
+            d.colliders.len()
+        );
 
         for z in [1.0, 5.0, 9.0] {
             let axis = Vec3::new(50.0 * MM, 40.0 * MM, z * MM);
             for (i, (p, f)) in hulls(&d).iter().enumerate() {
-                assert!(hull_signed_distance(p, f, axis) > INTRUSION_TOL, "piece {i} plugs the bore at z = {z} mm");
+                assert!(
+                    hull_signed_distance(p, f, axis) > INTRUSION_TOL,
+                    "piece {i} plugs the bore at z = {z} mm"
+                );
             }
         }
         let worst = verify_no_intrusion(&d);
-        assert!(worst < INTRUSION_TOL, "pieces reach {:.4} mm into the bore", worst / MM);
+        assert!(
+            worst < INTRUSION_TOL,
+            "pieces reach {:.4} mm into the bore",
+            worst / MM
+        );
     }
 
     #[test]
@@ -1004,7 +1178,9 @@ mod tests {
         for (dx, dy) in [(-40.0, -30.0), (40.0, 30.0), (-40.0, 30.0), (20.0, -10.0)] {
             let p = Vec3::new((50.0 + dx) * MM, (40.0 + dy) * MM, 5.0 * MM);
             assert!(
-                hulls(&d).iter().any(|(hp, hf)| hull_signed_distance(hp, hf, p) < 0.0),
+                hulls(&d)
+                    .iter()
+                    .any(|(hp, hf)| hull_signed_distance(hp, hf, p) < 0.0),
                 "plate is hollow at ({dx}, {dy}) mm from the bore"
             );
         }
@@ -1023,7 +1199,11 @@ mod tests {
         })
         .expect("builds");
         let d = &built.bodies[0].colliders;
-        assert!(d.warnings.is_empty(), "primitives should not warn: {:?}", d.warnings);
+        assert!(
+            d.warnings.is_empty(),
+            "primitives should not warn: {:?}",
+            d.warnings
+        );
         assert_eq!(d.colliders.len(), 3);
         assert!(d.removed.is_empty());
         let worst = verify_against_mesh(&built.document, d).expect("verify");
@@ -1043,10 +1223,17 @@ mod tests {
         })
         .expect("builds");
         let d = &built.bodies[0].colliders;
-        assert!(d.warnings.is_empty(), "primitives should not warn: {:?}", d.warnings);
+        assert!(
+            d.warnings.is_empty(),
+            "primitives should not warn: {:?}",
+            d.warnings
+        );
         assert_eq!(d.colliders.len(), 2);
         let worst = verify_against_mesh(&built.document, d).expect("verify");
-        assert!(worst < 1e-5, "support functions disagree by {worst:.3e} m, more than a chord sagitta");
+        assert!(
+            worst < 1e-5,
+            "support functions disagree by {worst:.3e} m, more than a chord sagitta"
+        );
     }
 
     /// The level this module exists for: `sims/marble` models its cup as a
@@ -1054,7 +1241,11 @@ mod tests {
     #[test]
     fn the_cup_level_leaves_its_cup_hollow() {
         let d = derive(marble_cup);
-        assert!(d.warnings.is_empty(), "the cup should not have fallen back: {:?}", d.warnings);
+        assert!(
+            d.warnings.is_empty(),
+            "the cup should not have fallen back: {:?}",
+            d.warnings
+        );
         // Cup centre is (cup_x, 0) = (90, 0) mm; the bore is 22 mm in radius
         // and runs the full 14 mm of the wall.
         for z in [1.0, 7.0, 13.0] {
@@ -1067,15 +1258,26 @@ mod tests {
             }
         }
         let worst = verify_no_intrusion(&d);
-        assert!(worst < INTRUSION_TOL, "pieces reach {:.4} mm into the cup", worst / MM);
+        assert!(
+            worst < INTRUSION_TOL,
+            "pieces reach {:.4} mm into the cup",
+            worst / MM
+        );
     }
 
     #[test]
     fn an_intersection_of_convex_solids_is_one_exact_collider() {
         // Two overlapping boxes: the result is a box, so the convex fast path
         // takes it and there is nothing to decompose or warn about.
-        let d = derive(|b| b.cube(20.0, 20.0, 20.0).intersection(b.cube(20.0, 20.0, 20.0).at(10.0, 10.0, 10.0)));
-        assert!(d.warnings.is_empty(), "a convex result should not warn: {:?}", d.warnings);
+        let d = derive(|b| {
+            b.cube(20.0, 20.0, 20.0)
+                .intersection(b.cube(20.0, 20.0, 20.0).at(10.0, 10.0, 10.0))
+        });
+        assert!(
+            d.warnings.is_empty(),
+            "a convex result should not warn: {:?}",
+            d.warnings
+        );
         assert_eq!(d.colliders.len(), 1);
         assert_eq!(d.notes.len(), 1);
     }

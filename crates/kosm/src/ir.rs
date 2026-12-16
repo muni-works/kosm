@@ -46,18 +46,28 @@ pub fn lit(v: f64) -> ExprId {
 /// An argument read through the identity view: `x[i…]` at the point's own
 /// coordinates, in an iteration space of rank `space` (`x`'s dims first).
 pub fn id(x: TensorId, rank: usize, space: usize) -> Arg {
-    Arg { src: x, view: View::identity(space, rank) }
+    Arg {
+        src: x,
+        view: View::identity(space, rank),
+    }
 }
 
 /// An argument read through a pick view: source dim `d` reads iteration
 /// coordinate `picks[d]` (`None` broadcasts it).
 pub fn pick(x: TensorId, space: usize, picks: &[Option<usize>]) -> Arg {
-    Arg { src: x, view: View::pick(space, picks) }
+    Arg {
+        src: x,
+        view: View::pick(space, picks),
+    }
 }
 
 enum Backend {
     Native(CpuProgram),
-    Interp { g: TensorGraph, inputs: Vec<Vec<f64>>, out: Vec<Vec<f64>> },
+    Interp {
+        g: TensorGraph,
+        inputs: Vec<Vec<f64>>,
+        out: Vec<Vec<f64>>,
+    },
 }
 
 /// A graph, lowered and loaded, with its inputs resident.
@@ -78,10 +88,20 @@ impl Program {
     /// Native when a C compiler is available, the interpreter otherwise.
     pub fn compile(g: &TensorGraph, outputs: &[TensorId], inputs: &[&[f32]]) -> Self {
         let input_lens = input_lens(g);
-        assert_eq!(inputs.len(), input_lens.len(), "Program::compile: input count");
+        assert_eq!(
+            inputs.len(),
+            input_lens.len(),
+            "Program::compile: input count"
+        );
         if !force_interp() {
             match CpuProgram::compile(g, outputs, inputs) {
-                Ok(p) => return Self { backend: Backend::Native(p), outputs: outputs.to_vec(), input_lens },
+                Ok(p) => {
+                    return Self {
+                        backend: Backend::Native(p),
+                        outputs: outputs.to_vec(),
+                        input_lens,
+                    };
+                }
                 Err(e) => {
                     if !WARNED.swap(true, Ordering::Relaxed) {
                         eprintln!("kosm::ir: no native CPU program ({e}); using the interpreter");
@@ -89,7 +109,10 @@ impl Program {
                 }
             }
         }
-        let inputs = inputs.iter().map(|x| x.iter().map(|&v| v as f64).collect()).collect();
+        let inputs = inputs
+            .iter()
+            .map(|x| x.iter().map(|&v| v as f64).collect())
+            .collect();
         Self::interp(g, outputs, inputs, input_lens)
     }
 
@@ -99,25 +122,51 @@ impl Program {
     /// workers cannot share one; each copy is its own build in its own
     /// directory. The compiles run in parallel, so `n` copies cost about
     /// what one does on a machine with `n` cores.
-    pub fn compile_n(g: &TensorGraph, outputs: &[TensorId], inputs: &[&[f32]], n: usize) -> Vec<Self> {
+    pub fn compile_n(
+        g: &TensorGraph,
+        outputs: &[TensorId],
+        inputs: &[&[f32]],
+        n: usize,
+    ) -> Vec<Self> {
         use rayon::prelude::*;
-        (0..n).into_par_iter().map(|_| Self::compile(g, outputs, inputs)).collect()
+        (0..n)
+            .into_par_iter()
+            .map(|_| Self::compile(g, outputs, inputs))
+            .collect()
     }
 
     /// The reference interpreter, always: f64 throughout. For tests, and for
     /// anything whose numbers must not move when the compiler does.
     pub fn interpreted(g: &TensorGraph, outputs: &[TensorId], inputs: &[&[f64]]) -> Self {
         let input_lens = input_lens(g);
-        assert_eq!(inputs.len(), input_lens.len(), "Program::interpreted: input count");
-        Self::interp(g, outputs, inputs.iter().map(|x| x.to_vec()).collect(), input_lens)
+        assert_eq!(
+            inputs.len(),
+            input_lens.len(),
+            "Program::interpreted: input count"
+        );
+        Self::interp(
+            g,
+            outputs,
+            inputs.iter().map(|x| x.to_vec()).collect(),
+            input_lens,
+        )
     }
 
-    fn interp(g: &TensorGraph, outputs: &[TensorId], inputs: Vec<Vec<f64>>, input_lens: Vec<usize>) -> Self {
+    fn interp(
+        g: &TensorGraph,
+        outputs: &[TensorId],
+        inputs: Vec<Vec<f64>>,
+        input_lens: Vec<usize>,
+    ) -> Self {
         for (k, (x, &n)) in inputs.iter().zip(&input_lens).enumerate() {
             assert_eq!(x.len(), n, "input {k} length");
         }
         Self {
-            backend: Backend::Interp { g: g.clone(), inputs, out: Vec::new() },
+            backend: Backend::Interp {
+                g: g.clone(),
+                inputs,
+                out: Vec::new(),
+            },
             outputs: outputs.to_vec(),
             input_lens,
         }
@@ -202,22 +251,49 @@ pub fn input_lens(g: &TensorGraph) -> Vec<usize> {
 /// bias corrections `1 − β₁ᵗ` and `1 − β₂ᵗ`). Outputs `[m', v', p']`. The
 /// update is the textbook one (Kingma & Ba, eq. after Alg. 1):
 /// `p' = p − lr · (m'/bc₁) / (√(v'/bc₂) + ε)`.
-pub fn adam_step(n: usize, lr: f64, beta1: f64, beta2: f64, eps: f64) -> (TensorGraph, [TensorId; 3]) {
+pub fn adam_step(
+    n: usize,
+    lr: f64,
+    beta1: f64,
+    beta2: f64,
+    eps: f64,
+) -> (TensorGraph, [TensorId; 3]) {
     let mut g = TensorGraph::new();
     let p = g.input(&[n]);
     let grad = g.input(&[n]);
     let m = g.input(&[n]);
     let v = g.input(&[n]);
     let bc = g.input(&[2]);
-    let m2 = g.map(&[m, grad], |x| x[0] * lit(beta1) + x[1] * lit(1.0 - beta1)).unwrap();
-    let v2 = g.map(&[v, grad], |x| x[0] * lit(beta2) + x[1] * x[1] * lit(1.0 - beta2)).unwrap();
-    let bcv = |k: i64| Arg { src: bc, view: View { guard: false, forms: vec![Form { coefs: vec![0], offset: k }] } };
-    let p2 = g
-        .comp(&[n], &[] as &[usize], vec![id(p, 1, 1), id(m2, 1, 1), id(v2, 1, 1), bcv(0), bcv(1)], None, |x| {
-            let m_hat = x[1] / x[3];
-            let v_hat = x[2] / x[4];
-            vec![x[0] - lit(lr) * m_hat / (<ExprId as tang::Scalar>::sqrt(v_hat) + lit(eps))]
+    let m2 = g
+        .map(&[m, grad], |x| x[0] * lit(beta1) + x[1] * lit(1.0 - beta1))
+        .unwrap();
+    let v2 = g
+        .map(&[v, grad], |x| {
+            x[0] * lit(beta2) + x[1] * x[1] * lit(1.0 - beta2)
         })
+        .unwrap();
+    let bcv = |k: i64| Arg {
+        src: bc,
+        view: View {
+            guard: false,
+            forms: vec![Form {
+                coefs: vec![0],
+                offset: k,
+            }],
+        },
+    };
+    let p2 = g
+        .comp(
+            &[n],
+            &[] as &[usize],
+            vec![id(p, 1, 1), id(m2, 1, 1), id(v2, 1, 1), bcv(0), bcv(1)],
+            None,
+            |x| {
+                let m_hat = x[1] / x[3];
+                let v_hat = x[2] / x[4];
+                vec![x[0] - lit(lr) * m_hat / (<ExprId as tang::Scalar>::sqrt(v_hat) + lit(eps))]
+            },
+        )
         .unwrap();
     (g, [m2, v2, p2])
 }
@@ -241,7 +317,12 @@ impl Adam {
         let (g, outs) = adam_step(n, lr, beta1, beta2, eps);
         let z = vec![0.0f32; n];
         let program = Program::compile(&g, &outs, &[&z, &z, &z, &z, &[1.0, 1.0]]);
-        Self { program, beta1, beta2, t: 0 }
+        Self {
+            program,
+            beta1,
+            beta2,
+            t: 0,
+        }
     }
 
     /// Steps taken so far.
@@ -278,15 +359,27 @@ mod tests {
         let x = g.input(&[b, i]);
         let w = g.input(&[i, h]);
         let z = g.matmul(x, w).unwrap();
-        let a = g.map(&[z], |v| <ExprId as tang::Scalar>::tanh(v[0])).unwrap();
+        let a = g
+            .map(&[z], |v| <ExprId as tang::Scalar>::tanh(v[0]))
+            .unwrap();
         let y = g
-            .comp(&[1usize], &[b, h], vec![pick(a, 3, &[Some(1), Some(2)])], Some(Monoid::sum()), |v| vec![v[0] * v[0]])
+            .comp(
+                &[1usize],
+                &[b, h],
+                vec![pick(a, 3, &[Some(1), Some(2)])],
+                Some(Monoid::sum()),
+                |v| vec![v[0] * v[0]],
+            )
             .unwrap();
         let dw = g.backward(y, &[w]).unwrap()[0];
         let (g, outs) = optimize(&g, &[y, dw]);
 
-        let xs: Vec<f64> = (0..b * i).map(|k| ((k * 7) % 11) as f64 * 0.1 - 0.5).collect();
-        let ws: Vec<f64> = (0..i * h).map(|k| ((k * 5) % 13) as f64 * 0.07 - 0.4).collect();
+        let xs: Vec<f64> = (0..b * i)
+            .map(|k| ((k * 7) % 11) as f64 * 0.1 - 0.5)
+            .collect();
+        let ws: Vec<f64> = (0..i * h)
+            .map(|k| ((k * 5) % 13) as f64 * 0.07 - 0.4)
+            .collect();
         let mut interp = Program::interpreted(&g, &outs, &[&xs, &ws]);
         interp.run();
         let (y0, dw0) = (interp.read_f64(0)[0], interp.read_f64(1));
@@ -303,7 +396,11 @@ mod tests {
                 p.read_f64(0)[0]
             };
             let fd = (f(&hi) - f(&lo)) / (2.0 * eps);
-            assert!((fd - dw0[k]).abs() < 1e-6, "dW[{k}]: fd {fd} vs ir {}", dw0[k]);
+            assert!(
+                (fd - dw0[k]).abs() < 1e-6,
+                "dW[{k}]: fd {fd} vs ir {}",
+                dw0[k]
+            );
         }
 
         let xf: Vec<f32> = xs.iter().map(|&v| v as f32).collect();

@@ -46,8 +46,12 @@ use kosm_render::pathtrace::{Film, PathTraceOptions};
 use rayon::prelude::*;
 
 use super::dataset::{Dataset, Sample, TIERS, Tile, from_f16, tiles};
-use super::kpn::{C_IN, DEMOD_FLOOR, K, KS, Kpn, ParamInputs, features, forward_graph, illumination};
-use crate::ir::{Adam, Arg, ExprId, Form, Monoid, Program, TensorGraph, TensorId, View, lit, optimize, pick};
+use super::kpn::{
+    C_IN, DEMOD_FLOOR, K, KS, Kpn, ParamInputs, features, forward_graph, illumination,
+};
+use crate::ir::{
+    Adam, Arg, ExprId, Form, Monoid, Program, TensorGraph, TensorId, View, lit, optimize, pick,
+};
 use tang::Scalar;
 
 /// Weight on the gradient-domain term, relative to the L1.
@@ -141,7 +145,11 @@ pub fn temporal_loss(cur: &[f32], next: &[f32], albedo: &[f32], valid: &[bool], 
 /// spread over the pixels that kept their history, zero if none did.
 fn temporal_scale(valid: &[bool]) -> f32 {
     let live = valid.iter().filter(|v| **v).count();
-    if live == 0 { 0.0 } else { TEMPORAL_WEIGHT / (3 * live) as f32 }
+    if live == 0 {
+        0.0
+    } else {
+        TEMPORAL_WEIGHT / (3 * live) as f32
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -192,19 +200,35 @@ impl TrainGraph {
                 pick(tn, 4, &[Some(1), Some(2), Some(3)]),
                 pick(tp, 4, &[Some(1), Some(2), Some(3)]),
                 pick(valid, 4, &[Some(2), Some(3)]),
-                Arg { src: kt, view: View { guard: false, forms: vec![Form::constant(4, 0)] } },
+                Arg {
+                    src: kt,
+                    view: View {
+                        guard: false,
+                        forms: vec![Form::constant(4, 0)],
+                    },
+                },
             ];
             let lt = g
-                .comp(&[1usize], &[3, s, s], args, Some(Monoid::sum()), |v| vec![v[3] * v[2] * (v[0] - v[1]).abs()])
+                .comp(&[1usize], &[3, s, s], args, Some(Monoid::sum()), |v| {
+                    vec![v[3] * v[2] * (v[0] - v[1]).abs()]
+                })
                 .expect("temporal");
             terms.push(lt);
         }
-        let total = g.map(&terms, |v| v.iter().skip(1).fold(v[0], |a, b| a + *b)).expect("total");
+        let total = g
+            .map(&terms, |v| v.iter().skip(1).fold(v[0], |a, b| a + *b))
+            .expect("total");
         let grads = g.backward(total, &p.all()).expect("backward");
         let mut outs = vec![total];
         outs.extend(grads);
         let (graph, outputs) = optimize(&g, &outs);
-        Self { size: s, hidden, paired, graph, outputs }
+        Self {
+            size: s,
+            hidden,
+            paired,
+            graph,
+            outputs,
+        }
     }
 
     /// Load it: natively, `n` independent copies for `n` workers.
@@ -216,7 +240,11 @@ impl TrainGraph {
 
     /// The reference interpreter, f64 throughout, for the tests.
     pub fn interpreted(&self) -> Program {
-        let zeros: Vec<Vec<f64>> = self.zero_inputs().iter().map(|v| vec![0.0; v.len()]).collect();
+        let zeros: Vec<Vec<f64>> = self
+            .zero_inputs()
+            .iter()
+            .map(|v| vec![0.0; v.len()])
+            .collect();
         let refs: Vec<&[f64]> = zeros.iter().map(|v| v.as_slice()).collect();
         Program::interpreted(&self.graph, &self.outputs, &refs)
     }
@@ -238,7 +266,12 @@ impl TrainGraph {
             vec![0.0; 3 * n],
         ];
         if self.paired {
-            v.extend([vec![0.0; C_IN * n], vec![0.0; 3 * n], vec![0.0; n], vec![0.0; 1]]);
+            v.extend([
+                vec![0.0; C_IN * n],
+                vec![0.0; 3 * n],
+                vec![0.0; n],
+                vec![0.0; 1],
+            ]);
         }
         v
     }
@@ -262,9 +295,13 @@ fn still_loss_graph(g: &mut TensorGraph, tp: TensorId, tt: TensorId, s: usize) -
     let inv = 1.0 / (3 * n) as f64;
     let at = |x: TensorId| pick(x, 4, &[Some(1), Some(2), Some(3)]);
     let l1 = g
-        .comp(&[1usize], &[3, s, s], vec![at(tp), at(tt)], Some(Monoid::sum()), |v| {
-            vec![(v[0] - v[1]).abs() * lit(inv)]
-        })
+        .comp(
+            &[1usize],
+            &[3, s, s],
+            vec![at(tp), at(tt)],
+            Some(Monoid::sum()),
+            |v| vec![(v[0] - v[1]).abs() * lit(inv)],
+        )
         .expect("l1");
     if s < 2 {
         return l1;
@@ -273,7 +310,10 @@ fn still_loss_graph(g: &mut TensorGraph, tp: TensorId, tt: TensorId, s: usize) -
     let over = |x: TensorId, axis: usize| {
         let mut forms = vec![Form::unit(4, 1), Form::unit(4, 2), Form::unit(4, 3)];
         forms[axis].offset = 1;
-        Arg { src: x, view: View { guard: true, forms } }
+        Arg {
+            src: x,
+            view: View { guard: true, forms },
+        }
     };
     // The difference runs over the whole tile and the last column (row) is
     // masked off by an `iota` select, rather than the reduction stopping one
@@ -294,7 +334,8 @@ fn still_loss_graph(g: &mut TensorGraph, tp: TensorId, tt: TensorId, s: usize) -
     };
     let gx = diff(g, 2);
     let gy = diff(g, 1);
-    g.map(&[l1, gx, gy], |v| v[0] + v[1] + v[2]).expect("still loss")
+    g.map(&[l1, gx, gy], |v| v[0] + v[1] + v[2])
+        .expect("still loss")
 }
 
 /// RMSE between two interleaved RGB images, measured through [`tone`].
@@ -412,7 +453,9 @@ impl Prepared {
                     &nx.count,
                 ),
                 illum: illumination(n, &nx.mean, &t.albedo),
-                valid: (0..n).map(|p| kept_history(t.count[p], nx.count[p])).collect(),
+                valid: (0..n)
+                    .map(|p| kept_history(t.count[p], nx.count[p]))
+                    .collect(),
             })
         });
         Self {
@@ -469,7 +512,10 @@ impl Prepared {
 pub fn prepare(dataset: &Dataset, size: usize, which: &[usize], limit: usize) -> Vec<Prepared> {
     let per_frame =
         |s: &Sample| (s.width as usize / size.max(1)) * (s.height as usize / size.max(1));
-    let total: usize = which.iter().map(|&si| per_frame(&dataset.samples[si])).sum();
+    let total: usize = which
+        .iter()
+        .map(|&si| per_frame(&dataset.samples[si]))
+        .sum();
     // A stride rather than a head: consecutive tiles are neighbouring pixels
     // of one frame, and the first `limit` of them would be the top of every
     // picture and nothing else.
@@ -517,7 +563,11 @@ struct Worker {
 
 impl Worker {
     fn program(&mut self, key: (usize, bool)) -> &mut Program {
-        let i = self.programs.iter().position(|(k, _)| *k == key).expect("a program per tile shape");
+        let i = self
+            .programs
+            .iter()
+            .position(|(k, _)| *k == key)
+            .expect("a program per tile shape");
         &mut self.programs[i].1
     }
 
@@ -534,7 +584,11 @@ impl Worker {
         p.write(N_PARAMS + 2, &alb);
         p.write(N_PARAMS + 3, &tt);
         if let Some(nx) = t.next.as_ref() {
-            let valid: Vec<f32> = nx.valid.iter().map(|&v| if v { 1.0 } else { 0.0 }).collect();
+            let valid: Vec<f32> = nx
+                .valid
+                .iter()
+                .map(|&v| if v { 1.0 } else { 0.0 })
+                .collect();
             p.write(N_PARAMS + 4, &nx.feat);
             p.write(N_PARAMS + 5, &nx.illum);
             p.write(N_PARAMS + 6, &valid);
@@ -586,7 +640,11 @@ pub fn fit(
     keys.sort_unstable();
     keys.dedup();
     let n_workers = rayon::current_num_threads().min(cfg.batch.max(1)).max(1);
-    let mut workers: Vec<Worker> = (0..n_workers).map(|_| Worker { programs: Vec::new() }).collect();
+    let mut workers: Vec<Worker> = (0..n_workers)
+        .map(|_| Worker {
+            programs: Vec::new(),
+        })
+        .collect();
     for &(s, paired) in &keys {
         let graph = TrainGraph::new(net.hidden, s, paired);
         for (w, p) in workers.iter_mut().zip(graph.programs(n_workers)) {
@@ -714,15 +772,23 @@ mod tests {
     /// mask with holes so the temporal term has both kinds of pixel.
     fn toy(s: usize, seed: usize) -> Prepared {
         let n = s * s;
-        let h = |i: usize, k: usize| (((i + 13 * seed) * 2654435761 + k * 40503) % 1009) as f32 / 1009.0;
+        let h = |i: usize, k: usize| {
+            (((i + 13 * seed) * 2654435761 + k * 40503) % 1009) as f32 / 1009.0
+        };
         let mut t = Tile {
             size: s,
             tier: 4,
-            mean: (0..3 * n).map(|i| 0.1 + h(i, 1) * if i % 23 == 0 { 40.0 } else { 1.0 }).collect(),
+            mean: (0..3 * n)
+                .map(|i| 0.1 + h(i, 1) * if i % 23 == 0 { 40.0 } else { 1.0 })
+                .collect(),
             variance: (0..n).map(|i| 0.02 * h(i, 2)).collect(),
             count: (0..n).map(|i| 1.0 + (h(i, 3) * 6.0).floor()).collect(),
-            normal: (0..3 * n).map(|i| if i % 3 == 2 { 1.0 } else { 0.0 }).collect(),
-            depth: (0..n).map(|p| if p % s < s / 2 { 800.0 } else { 2400.0 }).collect(),
+            normal: (0..3 * n)
+                .map(|i| if i % 3 == 2 { 1.0 } else { 0.0 })
+                .collect(),
+            depth: (0..n)
+                .map(|p| if p % s < s / 2 { 800.0 } else { 2400.0 })
+                .collect(),
             albedo: (0..3 * n).map(|i| 0.05 + 0.7 * h(i, 4)).collect(),
             id: (0..n).map(|p| (1 + (p % s) / 3) as f32).collect(),
             reference: (0..3 * n).map(|i| 0.05 + 0.5 * h(i, 5)).collect(),
@@ -732,7 +798,9 @@ mod tests {
         t.next = Some(Box::new(crate::denoise::dataset::TileNext {
             mean: (0..3 * n).map(|i| 0.1 + h(i, 6)).collect(),
             variance: (0..n).map(|i| 0.02 * h(i, 7)).collect(),
-            count: (0..n).map(|p| if p % 3 == 0 { 1.0 } else { count[p] + 1.0 }).collect(),
+            count: (0..n)
+                .map(|p| if p % 3 == 0 { 1.0 } else { count[p] + 1.0 })
+                .collect(),
         }));
         Prepared::of(&t)
     }
@@ -744,8 +812,17 @@ mod tests {
         let mut v: Vec<Vec<f64>> = net.blocks().iter().map(|b| wide(b)).collect();
         v.extend([wide(&t.feat), wide(&t.illum), wide(&alb), wide(&tt)]);
         if let Some(nx) = t.next.as_ref() {
-            let valid: Vec<f64> = nx.valid.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect();
-            v.extend([wide(&nx.feat), wide(&nx.illum), valid, vec![temporal_scale(&nx.valid) as f64]]);
+            let valid: Vec<f64> = nx
+                .valid
+                .iter()
+                .map(|&b| if b { 1.0 } else { 0.0 })
+                .collect();
+            v.extend([
+                wide(&nx.feat),
+                wide(&nx.illum),
+                valid,
+                vec![temporal_scale(&nx.valid) as f64],
+            ]);
         }
         v
     }
@@ -770,15 +847,22 @@ mod tests {
         assert!(nx.valid.iter().any(|v| *v) && nx.valid.iter().any(|v| !*v));
         let cur = net.forward(&t.feat, &t.illum, s).out;
         let next = net.forward(&nx.feat, &nx.illum, s).out;
-        let want = loss(&cur, &t.albedo, &t.reference, s) + temporal_loss(&cur, &next, &t.albedo, &nx.valid, s);
+        let want = loss(&cur, &t.albedo, &t.reference, s)
+            + temporal_loss(&cur, &next, &t.albedo, &nx.valid, s);
         let got = interpret(&TrainGraph::new(4, s, true), &inputs(&net, &t))[0][0];
-        assert!(((want as f64) - got).abs() < 1e-5 * got.abs().max(1e-3), "reference {want}, graph {got}");
+        assert!(
+            ((want as f64) - got).abs() < 1e-5 * got.abs().max(1e-3),
+            "reference {want}, graph {got}"
+        );
 
         let still = loss(&cur, &t.albedo, &t.reference, s) as f64;
         let mut lone = toy(s, 1);
         lone.next = None;
         let got = interpret(&TrainGraph::new(4, s, false), &inputs(&net, &lone))[0][0];
-        assert!((still - got).abs() < 1e-5 * got.abs().max(1e-3), "still: reference {still}, graph {got}");
+        assert!(
+            (still - got).abs() < 1e-5 * got.abs().max(1e-3),
+            "still: reference {still}, graph {got}"
+        );
     }
 
     /// The whole step's gradient — loss, both frames, the temporal term —
@@ -798,9 +882,27 @@ mod tests {
         let dir: Vec<Vec<f64>> = base[..N_PARAMS]
             .iter()
             .enumerate()
-            .map(|(k, b)| (0..b.len()).map(|i| if ((i + 31 * k) * 2654435761 >> 9) & 1 == 0 { 1.0 } else { -1.0 }).collect())
+            .map(|(k, b)| {
+                (0..b.len())
+                    .map(|i| {
+                        if ((i + 31 * k) * 2654435761 >> 9) & 1 == 0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    })
+                    .collect()
+            })
             .collect();
-        let ana: f64 = (0..N_PARAMS).map(|k| out[1 + k].iter().zip(&dir[k]).map(|(g, d)| g * d).sum::<f64>()).sum();
+        let ana: f64 = (0..N_PARAMS)
+            .map(|k| {
+                out[1 + k]
+                    .iter()
+                    .zip(&dir[k])
+                    .map(|(g, d)| g * d)
+                    .sum::<f64>()
+            })
+            .sum();
         let at = |e: f64| {
             let mut x = base.clone();
             for k in 0..N_PARAMS {
@@ -813,7 +915,10 @@ mod tests {
         let eps = 1e-6;
         let num = (at(eps) - at(-eps)) / (2.0 * eps);
         assert!(ana.abs() > 1e-4, "degenerate: {ana}");
-        assert!((ana - num).abs() < 1e-4 * ana.abs().max(num.abs()) + 1e-8, "graph {ana}, secant {num}");
+        assert!(
+            (ana - num).abs() < 1e-4 * ana.abs().max(num.abs()) + 1e-8,
+            "graph {ana}, secant {num}"
+        );
     }
 
     /// The compiled C program and the interpreter run the same graph: the
@@ -827,15 +932,27 @@ mod tests {
         let want = interpret(&graph, &inputs(&net, &t));
         let native = graph.programs(1).pop().unwrap();
         if !native.is_native() {
-            eprintln!("no C compiler; the native half of this test is the interpreter against itself");
+            eprintln!(
+                "no C compiler; the native half of this test is the interpreter against itself"
+            );
         }
         let mut grad = vec![0.0f32; net.parameters()];
-        let l = Worker { programs: vec![((s, true), native)] }.run(&net, &t, &mut grad);
-        assert!((l as f64 - want[0][0]).abs() < 1e-5 * want[0][0].abs().max(1e-3), "loss: native {l}, interp {}", want[0][0]);
+        let l = Worker {
+            programs: vec![((s, true), native)],
+        }
+        .run(&net, &t, &mut grad);
+        assert!(
+            (l as f64 - want[0][0]).abs() < 1e-5 * want[0][0].abs().max(1e-3),
+            "loss: native {l}, interp {}",
+            want[0][0]
+        );
         let flat: Vec<f64> = want[1..].iter().flatten().copied().collect();
         let scale = flat.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         for (i, (a, b)) in grad.iter().zip(&flat).enumerate() {
-            assert!((*a as f64 - b).abs() < 1e-4 * scale, "grad {i}: native {a}, interp {b} (scale {scale})");
+            assert!(
+                (*a as f64 - b).abs() < 1e-4 * scale,
+                "grad {i}: native {a}, interp {b} (scale {scale})"
+            );
         }
     }
 
@@ -846,7 +963,12 @@ mod tests {
         let s = 8;
         let tiles: Vec<Prepared> = (0..6).map(|i| toy(s, 10 + i)).collect();
         let mut net = Kpn::new(4, 1);
-        let cfg = Fit { epochs: 12, batch: 3, lr: 5e-3, seed: 4 };
+        let cfg = Fit {
+            epochs: 12,
+            batch: 3,
+            lr: 5e-3,
+            seed: 4,
+        };
         let curve = fit(&mut net, &tiles, &cfg, |_, _| {});
         assert!(curve.last().unwrap() < &(0.95 * curve[0]), "{curve:?}");
         assert!(net.flat().iter().all(|v| v.is_finite()));

@@ -310,7 +310,6 @@ pub fn f32_from_f16(h: u16) -> f32 {
     f32::from_bits(sign | ((exp + 127 - 15) << 23) | man)
 }
 
-
 /// Pack an f32 plane for storage.
 pub fn to_f16(v: &[f32]) -> Vec<u16> {
     v.iter().copied().map(f16_from_f32).collect()

@@ -49,9 +49,9 @@ use std::path::{Path, PathBuf};
 use phyz_math::{Mat3, SpatialInertia, SpatialTransform, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::MapError;
 use crate::hull::Hull;
 use crate::manifest::{Align, Extent, Provenance, SplatLayer};
-use crate::MapError;
 
 /// `"IHUL"` little-endian — the convex-piece file's magic.
 const HULL_MAGIC: u32 = 0x4C55_4849;
@@ -306,7 +306,11 @@ impl Object {
             }
             None => Vec::new(),
         };
-        Ok(Object { dir: dir.to_path_buf(), manifest, hulls })
+        Ok(Object {
+            dir: dir.to_path_buf(),
+            manifest,
+            hulls,
+        })
     }
 
     pub fn name(&self) -> &str {
@@ -315,7 +319,10 @@ impl Object {
 
     /// Absolute path of the surface mesh, if there is one.
     pub fn mesh_path(&self) -> Option<PathBuf> {
-        self.manifest.visual.as_ref().map(|v| self.dir.join(&v.mesh))
+        self.manifest
+            .visual
+            .as_ref()
+            .map(|v| self.dir.join(&v.mesh))
     }
 
     /// Absolute path of the splat, if the appearance layer exists.
@@ -514,14 +521,18 @@ pub fn read_hulls(path: &Path) -> Result<Vec<Hull>, MapError> {
     if bytes.len() < 16 {
         return Err(bad("too short for a header"));
     }
-    let u32_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+    let u32_at =
+        |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
     if u32_at(0) != HULL_MAGIC {
         return Err(bad("not an IHUL file"));
     }
     if u32_at(4) != HULL_VERSION {
         return Err(MapError::Format(
             path.to_path_buf(),
-            format!("IHUL version {} — this build reads {HULL_VERSION}", u32_at(4)),
+            format!(
+                "IHUL version {} — this build reads {HULL_VERSION}",
+                u32_at(4)
+            ),
         ));
     }
     let pieces = u32_at(8) as usize;
@@ -615,7 +626,10 @@ mod tests {
                 restitution: 0.0,
             }),
             align: None,
-            extent: Some(Extent { lo: [-0.05, -0.05, 0.0], hi: [0.05, 0.05, 0.10] }),
+            extent: Some(Extent {
+                lo: [-0.05, -0.05, 0.0],
+                hi: [0.05, 0.05, 0.10],
+            }),
             provenance: None,
         };
         manifest.save(dir).unwrap();
@@ -695,7 +709,9 @@ mod tests {
         .unwrap();
         ObjectManifest {
             name: "vase".into(),
-            splat: Some(SplatLayer { path: "splat.ply".into() }),
+            splat: Some(SplatLayer {
+                path: "splat.ply".into(),
+            }),
             visual: None,
             physics: None,
             rig: None,
@@ -710,15 +726,20 @@ mod tests {
         assert!(obj.hulls.is_empty());
         let err = obj.simulatable().unwrap_err().to_string();
         assert!(err.contains("appearance-only"), "{err}");
-        assert!(err.contains("objbake"), "the refusal must say what to do: {err}");
+        assert!(
+            err.contains("objbake"),
+            "the refusal must say what to do: {err}"
+        );
     }
 
     #[test]
     fn scan_finds_objects_and_survives_a_broken_one() {
         let root = tmp("ipse-object-scan");
-        cube_object(&std::fs::create_dir_all(root.join("cube"))
-            .map(|_| root.join("cube"))
-            .unwrap());
+        cube_object(
+            &std::fs::create_dir_all(root.join("cube"))
+                .map(|_| root.join("cube"))
+                .unwrap(),
+        );
         std::fs::create_dir_all(root.join("broken")).unwrap();
         std::fs::write(root.join("broken/object.toml"), "name = \"broken\"\n").unwrap();
         std::fs::create_dir_all(root.join("not-an-object")).unwrap();

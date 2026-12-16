@@ -167,11 +167,21 @@ pub struct Lump {
 
 impl Lump {
     pub fn ball(at: Vec3, radius: f64, density: f64) -> Self {
-        Self { from: at, to: at, radius, density }
+        Self {
+            from: at,
+            to: at,
+            radius,
+            density,
+        }
     }
 
     pub fn bone(from: Vec3, to: Vec3, radius: f64, density: f64) -> Self {
-        Self { from, to, radius, density }
+        Self {
+            from,
+            to,
+            radius,
+            density,
+        }
     }
 
     /// The barrel's length: the distance between the cap centres.
@@ -191,11 +201,26 @@ impl Lump {
     /// The shape, and where it sits relative to a body frame at `origin`.
     pub fn geometry(&self, origin: Vec3) -> GeomInstance {
         let (r, l) = (self.radius, self.length());
-        let geometry = if l < 1e-9 { Geometry::Sphere { radius: r } } else { Geometry::Capsule { radius: r, length: l } };
-        let rot = if l < 1e-9 { Mat3::identity() } else { frame_from_z(self.to - self.from) };
+        let geometry = if l < 1e-9 {
+            Geometry::Sphere { radius: r }
+        } else {
+            Geometry::Capsule {
+                radius: r,
+                length: l,
+            }
+        };
+        let rot = if l < 1e-9 {
+            Mat3::identity()
+        } else {
+            frame_from_z(self.to - self.from)
+        };
         // `GeomInstance::origin.rot` is body → shape, the transpose of the
         // shape's own axes in the body frame.
-        GeomInstance { name: None, origin: SpatialTransform::new(rot.transpose(), self.centre() - origin), geometry }
+        GeomInstance {
+            name: None,
+            origin: SpatialTransform::new(rot.transpose(), self.centre() - origin),
+            geometry,
+        }
     }
 
     /// Mass and inertia about its own centre, body-local axes.
@@ -210,7 +235,8 @@ impl Lump {
         let (r, l, rho) = (self.radius, self.length(), self.density);
         let (m_cyl, m_cap) = (rho * PI * r * r * l, rho * 2.0 / 3.0 * PI * r * r * r);
         let mass = m_cyl + 2.0 * m_cap;
-        let i_t = m_cyl * (3.0 * r * r + l * l) / 12.0 + 2.0 * m_cap * (0.4 * r * r + l * l / 4.0 + 3.0 * l * r / 8.0);
+        let i_t = m_cyl * (3.0 * r * r + l * l) / 12.0
+            + 2.0 * m_cap * (0.4 * r * r + l * l / 4.0 + 3.0 * l * r / 8.0);
         let i_a = 0.5 * m_cyl * r * r + 2.0 * 0.4 * m_cap * r * r;
         if l < 1e-9 {
             return (mass, Mat3::from_diagonal(&Vec3::new(i_a, i_a, i_a)));
@@ -218,7 +244,10 @@ impl Lump {
         let u = (self.to - self.from).normalize();
         let uu = outer(u, u);
         // transversely isotropic: `i_t (I − uuᵀ) + i_a uuᵀ`
-        let tensor = mat_add(mat_scale(mat_sub(Mat3::identity(), uu), i_t), mat_scale(uu, i_a));
+        let tensor = mat_add(
+            mat_scale(mat_sub(Mat3::identity(), uu), i_t),
+            mat_scale(uu, i_a),
+        );
         (mass, tensor)
     }
 }
@@ -252,8 +281,21 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn new(name: impl Into<String>, pivot: Vec3, kind: PivotKind, parent: Option<usize>) -> Self {
-        Self { name: name.into(), pivot, kind, parent, lumps: Vec::new(), collision: Vec::new(), limits: None }
+    pub fn new(
+        name: impl Into<String>,
+        pivot: Vec3,
+        kind: PivotKind,
+        parent: Option<usize>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            pivot,
+            kind,
+            parent,
+            lumps: Vec::new(),
+            collision: Vec::new(),
+            limits: None,
+        }
     }
 
     pub fn with(mut self, lump: Lump) -> Self {
@@ -358,12 +400,23 @@ impl BodySpec {
     /// holds it to the mass and the gains the cove reports.
     pub fn capsule(radius: f64, height: f64, density: f64) -> Self {
         let half = ((height - 2.0 * radius) / 2.0).max(1e-6);
-        let barrel = Lump::bone(Vec3::new(0.0, 0.0, -half), Vec3::new(0.0, 0.0, half), radius, density);
-        let root = Link::new("body", Vec3::zeros(), PivotKind::Spherical, None).with(barrel).colliding(barrel);
+        let barrel = Lump::bone(
+            Vec3::new(0.0, 0.0, -half),
+            Vec3::new(0.0, 0.0, half),
+            radius,
+            density,
+        );
+        let root = Link::new("body", Vec3::zeros(), PivotKind::Spherical, None)
+            .with(barrel)
+            .colliding(barrel);
         Self {
             name: "capsule".into(),
             links: vec![root],
-            feet: vec![Foot { link: 0, centre: Vec3::new(0.0, 0.0, -half), radius }],
+            feet: vec![Foot {
+                link: 0,
+                centre: Vec3::new(0.0, 0.0, -half),
+                radius,
+            }],
             legs: Vec::new(),
             arm: None,
             friction: 0.35,
@@ -392,8 +445,16 @@ impl BodySpec {
         // dividing — one pass, no iteration, because mass is linear in
         // density. See [`Skeleton::mass_kg`].
         if let Some(want) = s.mass_kg.filter(|w| *w > 0.0) {
-            let bare = Self::hero(&Skeleton { mass_kg: None, ..*s });
-            let have = bare.links.iter().flat_map(|l| &l.lumps).map(|l| l.mass()).sum::<f64>();
+            let bare = Self::hero(&Skeleton {
+                mass_kg: None,
+                ..*s
+            });
+            let have = bare
+                .links
+                .iter()
+                .flat_map(|l| &l.lumps)
+                .map(|l| l.mass())
+                .sum::<f64>();
             if have > 0.0 && (have - want).abs() > 1e-9 {
                 let k = want / have;
                 return Self::hero(&Skeleton {
@@ -412,28 +473,70 @@ impl BodySpec {
         // about, and the point everything below them hangs from.
         let root_at = s.torso;
         let mut links = vec![
-            Link::new("pelvis", root_at, PivotKind::Spherical, None)
-                .with(Lump::ball(s.skirt, s.skirt_r, s.torso_density))
+            Link::new("pelvis", root_at, PivotKind::Spherical, None).with(Lump::ball(
+                s.skirt,
+                s.skirt_r,
+                s.torso_density,
+            )),
         ];
         // Leaning forward tips `+z` toward `+x`, which is a rotation about
         // `−y` — the body's own *right*. Every sagittal hinge in the figure
         // turns about one of the two signs of `ŷ` and nothing turns about `x̂`,
         // which is the mistake this line exists to not make again.
         let nod = -Vec3::y();
-        let torso = push(&mut links, Link::new("torso", s.torso, PivotKind::Revolute(nod), Some(0)).limited(-0.6, 0.6).with(Lump::ball(s.chest, s.chest_r, s.torso_density)));
-        push(&mut links, Link::new("neck", s.neck, PivotKind::Revolute(nod), Some(torso)).limited(-0.6, 0.6).with(Lump::ball(s.head, s.head_r, s.head_density)));
+        let torso = push(
+            &mut links,
+            Link::new("torso", s.torso, PivotKind::Revolute(nod), Some(0))
+                .limited(-0.6, 0.6)
+                .with(Lump::ball(s.chest, s.chest_r, s.torso_density)),
+        );
+        push(
+            &mut links,
+            Link::new("neck", s.neck, PivotKind::Revolute(nod), Some(torso))
+                .limited(-0.6, 0.6)
+                .with(Lump::ball(s.head, s.head_r, s.head_density)),
+        );
 
         let mut legs = Vec::new();
         let mut feet = Vec::new();
         for side in 0..2 {
-            let hip = push(&mut links, Link::new(name("thigh", side), s.hip[side], PivotKind::Spherical, Some(0)).with(Lump::bone(s.hip[side], s.knee[side], s.leg_r, s.leg_density)));
+            let hip = push(
+                &mut links,
+                Link::new(
+                    name("thigh", side),
+                    s.hip[side],
+                    PivotKind::Spherical,
+                    Some(0),
+                )
+                .with(Lump::bone(
+                    s.hip[side],
+                    s.knee[side],
+                    s.leg_r,
+                    s.leg_density,
+                )),
+            );
             // A knee bends *backward*: about `+y`, which takes the shin's
             // `−z` toward `+x`… and therefore the ankle toward `−x`, behind
             // the body. Its rest pose is already `bend` off straight — the
             // hero's legs are short and its knees are bent — so the range
             // runs from straight (`−bend`) to folded.
             let rest = bend(s.hip[side], s.knee[side], s.ankle[side]);
-            let knee = push(&mut links, Link::new(name("shin", side), s.knee[side], PivotKind::Revolute(Vec3::y()), Some(hip)).limited(-rest, 2.2 - rest).with(Lump::bone(s.knee[side], s.ankle[side], s.leg_r * 0.92, s.leg_density)));
+            let knee = push(
+                &mut links,
+                Link::new(
+                    name("shin", side),
+                    s.knee[side],
+                    PivotKind::Revolute(Vec3::y()),
+                    Some(hip),
+                )
+                .limited(-rest, 2.2 - rest)
+                .with(Lump::bone(
+                    s.knee[side],
+                    s.ankle[side],
+                    s.leg_r * 0.92,
+                    s.leg_density,
+                )),
+            );
             // The boot is a ball and a toe, and both of them touch. A figure
             // on two *points* has nothing holding it in pitch but its ankles;
             // a figure on two feet has a base of support, which is what
@@ -444,20 +547,43 @@ impl BodySpec {
             let toe_at = Vec3::new(s.ankle[side].x + 0.9 * s.boot_r, s.ankle[side].y, toe_r);
             let ankle = push(
                 &mut links,
-                Link::new(name("boot", side), s.ankle[side], PivotKind::Spherical, Some(knee))
-                    .with(Lump::ball(boot_at, s.boot_r, s.boot_density))
-                    .with(Lump::ball(toe_at, toe_r, s.boot_density))
-                    .colliding(Lump::ball(boot_at, s.boot_r, s.boot_density))
-                    .colliding(Lump::ball(toe_at, toe_r, s.boot_density)),
+                Link::new(
+                    name("boot", side),
+                    s.ankle[side],
+                    PivotKind::Spherical,
+                    Some(knee),
+                )
+                .with(Lump::ball(boot_at, s.boot_r, s.boot_density))
+                .with(Lump::ball(toe_at, toe_r, s.boot_density))
+                .colliding(Lump::ball(boot_at, s.boot_r, s.boot_density))
+                .colliding(Lump::ball(toe_at, toe_r, s.boot_density)),
             );
             legs.push(Leg { hip, knee, side });
-            feet.push(Foot { link: ankle, centre: boot_at, radius: s.boot_r });
+            feet.push(Foot {
+                link: ankle,
+                centre: boot_at,
+                radius: s.boot_r,
+            });
         }
 
         // The right arm carries the tool; the left is along for the ride.
         let mut arm = None;
         for side in 0..2 {
-            let shoulder = push(&mut links, Link::new(name("arm", side), s.shoulder[side], PivotKind::Spherical, Some(torso)).with(Lump::bone(s.shoulder[side], s.elbow[side], s.arm_r, s.arm_density)));
+            let shoulder = push(
+                &mut links,
+                Link::new(
+                    name("arm", side),
+                    s.shoulder[side],
+                    PivotKind::Spherical,
+                    Some(torso),
+                )
+                .with(Lump::bone(
+                    s.shoulder[side],
+                    s.elbow[side],
+                    s.arm_r,
+                    s.arm_density,
+                )),
+            );
             // The same for the elbow, whose hinge is what the two-link solve
             // left behind and whose rest pose is a hundred degrees off
             // straight: a range starting at 0 would forbid *reaching*, which
@@ -466,10 +592,20 @@ impl BodySpec {
             let rest = bend(s.shoulder[side], s.elbow[side], s.hand[side]);
             let elbow = push(
                 &mut links,
-                Link::new(name("forearm", side), s.elbow[side], PivotKind::Revolute(elbow_axis(s, side)), Some(shoulder))
-                    .limited(-rest, 2.6 - rest)
-                    .with(Lump::bone(s.elbow[side], s.hand[side], s.arm_r * 0.9, s.arm_density))
-                    .with(Lump::ball(s.hand[side], s.hand_r, s.arm_density)),
+                Link::new(
+                    name("forearm", side),
+                    s.elbow[side],
+                    PivotKind::Revolute(elbow_axis(s, side)),
+                    Some(shoulder),
+                )
+                .limited(-rest, 2.6 - rest)
+                .with(Lump::bone(
+                    s.elbow[side],
+                    s.hand[side],
+                    s.arm_r * 0.9,
+                    s.arm_density,
+                ))
+                .with(Lump::ball(s.hand[side], s.hand_r, s.arm_density)),
             );
             if side == 0 {
                 arm = Some(Arm {
@@ -544,13 +680,20 @@ fn name(part: &str, side: usize) -> String {
 /// joint's range reads `[straight, folded]` like a range should.
 fn elbow_axis(s: &Skeleton, side: usize) -> Vec3 {
     let n = (s.elbow[side] - s.shoulder[side]).cross(s.hand[side] - s.elbow[side]);
-    if n.norm() < 1e-9 { Vec3::y() } else { n.normalize() }
+    if n.norm() < 1e-9 {
+        Vec3::y()
+    } else {
+        n.normalize()
+    }
 }
 
 /// How far off straight a three-point chain sits, radians. Zero is a straight
 /// limb; `π` would be folded shut.
 fn bend(root: Vec3, middle: Vec3, tip: Vec3) -> f64 {
-    let (u, l) = ((middle - root).try_normalize(), (tip - middle).try_normalize());
+    let (u, l) = (
+        (middle - root).try_normalize(),
+        (tip - middle).try_normalize(),
+    );
     match (u, l) {
         (Some(u), Some(l)) => u.dot(l).clamp(-1.0, 1.0).acos(),
         _ => 0.0,
@@ -632,16 +775,30 @@ pub struct Drive {
 
 impl Drive {
     /// Hands off the controls.
-    pub const STILL: Self = Self { forward: 0.0, strafe: 0.0, run: false, yaw_delta: 0.0, lean_delta: 0.0, aim: None };
+    pub const STILL: Self = Self {
+        forward: 0.0,
+        strafe: 0.0,
+        run: false,
+        yaw_delta: 0.0,
+        lean_delta: 0.0,
+        aim: None,
+    };
 
     /// Walking along the facing and nothing else.
     pub fn walking(forward: f64) -> Self {
-        Self { forward, ..Self::STILL }
+        Self {
+            forward,
+            ..Self::STILL
+        }
     }
 
     /// Running along the facing.
     pub fn running(forward: f64) -> Self {
-        Self { forward, run: true, ..Self::STILL }
+        Self {
+            forward,
+            run: true,
+            ..Self::STILL
+        }
     }
 
     /// As an [`Action`], so a policy drives the same body: nine numbers,
@@ -746,7 +903,11 @@ impl Consts {
     /// own, and a critically damped recovery at `ω` is
     /// `k = I_p ω² + M g z_com`, `c = 2 I_p ω`.
     fn of(spec: &BodySpec) -> Self {
-        let pivot_z = spec.feet.iter().map(Foot::contact_z).fold(f64::INFINITY, f64::min);
+        let pivot_z = spec
+            .feet
+            .iter()
+            .map(Foot::contact_z)
+            .fold(f64::INFINITY, f64::min);
         let pivot_z = if pivot_z.is_finite() { pivot_z } else { 0.0 };
 
         let mut mass = 0.0;
@@ -760,7 +921,11 @@ impl Consts {
                 lumps.push((m, lump.centre(), i));
             }
         }
-        let com = if mass > 0.0 { moment * (1.0 / mass) } else { Vec3::zeros() };
+        let com = if mass > 0.0 {
+            moment * (1.0 / mass)
+        } else {
+            Vec3::zeros()
+        };
         // Transverse inertia about the feet: `Σ (I_xx + m d²)` where `d` is
         // the distance from the pivot in the plane the body tips in.
         let pivot = Vec3::new(com.x, com.y, pivot_z);
@@ -771,7 +936,10 @@ impl Consts {
         }
         let com_height = (com.z - pivot_z).max(1e-6);
         let omega = spec.upright_omega;
-        let (k, c) = (i_pivot * omega * omega + mass * GRAVITY * com_height, 2.0 * i_pivot * omega);
+        let (k, c) = (
+            i_pivot * omega * omega + mass * GRAVITY * com_height,
+            2.0 * i_pivot * omega,
+        );
 
         // Per joint, two rules and the larger of them.
         //
@@ -792,7 +960,11 @@ impl Consts {
         // which is the limb's own plus [`JOINT_ARMATURE`]'s rotor — the one
         // number here that is numerical rather than physical, and the reason
         // a stiff PD on a 16 g·m² boot does not explode at a millisecond.
-        let feet: Vec<Vec3> = spec.feet.iter().map(|f| Vec3::new(f.centre.x, f.centre.y, f.contact_z())).collect();
+        let feet: Vec<Vec3> = spec
+            .feet
+            .iter()
+            .map(|f| Vec3::new(f.centre.x, f.centre.y, f.contact_z()))
+            .collect();
         let joint = (0..spec.links.len())
             .map(|i| {
                 let pivot = spec.links[i].pivot;
@@ -804,7 +976,11 @@ impl Consts {
                 }
                 let own = own.max(1e-6);
                 let mine = subtree(spec, i);
-                let underfoot = spec.feet.iter().enumerate().find(|(_, f)| mine.contains(&f.link));
+                let underfoot = spec
+                    .feet
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| mine.contains(&f.link));
                 let (load, lever) = match underfoot {
                     // On a leg: the whole body, on the lever the foot is on.
                     Some((k, _)) => (mass, (feet[k] - pivot).norm()),
@@ -817,19 +993,35 @@ impl Consts {
                                 moment += lump.centre() * m;
                             }
                         }
-                        let com = if m_sub > 0.0 { moment * (1.0 / m_sub) } else { pivot };
+                        let com = if m_sub > 0.0 {
+                            moment * (1.0 / m_sub)
+                        } else {
+                            pivot
+                        };
                         (m_sub, (com - pivot).norm())
                     }
                 };
                 let w = spec.joint_omega;
-                let k = (JOINT_SUPPORT * load * GRAVITY * lever).max(own * w * w).max(1e-6);
+                let k = (JOINT_SUPPORT * load * GRAVITY * lever)
+                    .max(own * w * w)
+                    .max(1e-6);
                 let armature = JOINT_ARMATURE * k * spec.dt * spec.dt;
                 (k, 2.0 * JOINT_ZETA * (k * (own + armature)).sqrt())
             })
             .collect();
 
         let subtrees = (0..spec.links.len()).map(|i| subtree(spec, i)).collect();
-        Self { mass, com, com_height, foot_drop: spec.links[0].pivot.z - pivot_z, i_pivot, k, c, joint, subtrees }
+        Self {
+            mass,
+            com,
+            com_height,
+            foot_drop: spec.links[0].pivot.z - pivot_z,
+            i_pivot,
+            k,
+            c,
+            joint,
+            subtrees,
+        }
     }
 
     /// The horizontal drive force: the velocity controller's share, plus the
@@ -934,7 +1126,9 @@ impl Body {
     /// Build the phyz model this spec describes and stand it at the origin.
     pub fn new(spec: BodySpec) -> Self {
         let consts = Consts::of(&spec);
-        let mut builder = ModelBuilder::new().gravity(Vec3::new(0.0, 0.0, -GRAVITY)).dt(spec.dt);
+        let mut builder = ModelBuilder::new()
+            .gravity(Vec3::new(0.0, 0.0, -GRAVITY))
+            .dt(spec.dt);
         for (i, link) in spec.links.iter().enumerate() {
             // Every link's own frame is its pivot, so a joint's offset from
             // its parent is the difference of the two. The *root* has no
@@ -942,23 +1136,37 @@ impl Body {
             // which is what makes `q[3..6]` the root's position and keeps
             // `being.rs`'s reading of the free joint true.
             let at = match link.parent {
-                Some(p) => SpatialTransform::new(Mat3::identity(), link.pivot - spec.links[p].pivot),
+                Some(p) => {
+                    SpatialTransform::new(Mat3::identity(), link.pivot - spec.links[p].pivot)
+                }
                 None => SpatialTransform::identity(),
             };
             let inertia = link_inertia(link);
             builder = match (i, link.kind) {
                 (0, _) => builder.add_free_body(&link.name, -1, at, inertia),
-                (_, PivotKind::Revolute(_)) => builder.add_revolute_body(&link.name, link.parent.unwrap() as i32, at, inertia),
-                (_, PivotKind::Spherical) => builder.add_spherical_body(&link.name, link.parent.unwrap() as i32, at, inertia),
+                (_, PivotKind::Revolute(_)) => {
+                    builder.add_revolute_body(&link.name, link.parent.unwrap() as i32, at, inertia)
+                }
+                (_, PivotKind::Spherical) => {
+                    builder.add_spherical_body(&link.name, link.parent.unwrap() as i32, at, inertia)
+                }
             };
         }
         let mut model = builder.build();
-        let material = ContactMaterial { friction: spec.friction, restitution: 0.0, ..Default::default() };
+        let material = ContactMaterial {
+            friction: spec.friction,
+            restitution: 0.0,
+            ..Default::default()
+        };
         for (i, link) in spec.links.iter().enumerate() {
             let body = &mut model.bodies[i];
             body.visuals = link.lumps.iter().map(|l| l.geometry(link.pivot)).collect();
             if !link.collision.is_empty() {
-                body.collisions = link.collision.iter().map(|l| l.geometry(link.pivot)).collect();
+                body.collisions = link
+                    .collision
+                    .iter()
+                    .map(|l| l.geometry(link.pivot))
+                    .collect();
                 body.geometry = Some(body.collisions[0].geometry.clone());
                 body.material = Some(material.clone());
             }
@@ -1018,7 +1226,10 @@ impl Body {
         // sliding it sideways — which is what a shove does and what
         // `being.rs::place` does.
         let centre = Vec3::new(x, y, z) + rot.mul_vec(Vec3::z()) * self.consts.foot_drop;
-        for (i, v) in [w.x, w.y, w.z, centre.x, centre.y, centre.z].into_iter().enumerate() {
+        for (i, v) in [w.x, w.y, w.z, centre.x, centre.y, centre.z]
+            .into_iter()
+            .enumerate()
+        {
             self.state.q[i] = v;
         }
         for i in 0..self.model.nv.min(6) {
@@ -1032,11 +1243,23 @@ impl Body {
             self.model.dt = dt;
         }
         self.control(drive, medium, dt);
-        self.support = step_on(&self.model, &mut self.state, ground, &self.material, &mut self.cache);
+        self.support = step_on(
+            &self.model,
+            &mut self.state,
+            ground,
+            &self.material,
+            &mut self.cache,
+        );
     }
 
     /// Step for `seconds` with the same drive held down.
-    pub fn run_for(&mut self, seconds: f64, drive: &Drive, ground: &dyn Ground, medium: &dyn Medium) {
+    pub fn run_for(
+        &mut self,
+        seconds: f64,
+        drive: &Drive,
+        ground: &dyn Ground,
+        medium: &dyn Medium,
+    ) {
         let dt = self.model.dt;
         for _ in 0..(seconds / dt).round().max(0.0) as usize {
             self.step(drive, ground, medium, dt);
@@ -1071,7 +1294,11 @@ impl Body {
         // A held W and a held D are two full pushes, and unclamped they would
         // walk √2 faster along the diagonal than along either one.
         let unit = if n > 1.0 { commanded / n } else { commanded };
-        let speed = if drive.run { self.spec.run } else { self.spec.walk };
+        let speed = if drive.run {
+            self.spec.run
+        } else {
+            self.spec.walk
+        };
         let target = unit * speed;
         let tau = if n > 1e-9 { TAU_ACCEL } else { TAU_STOP };
         let a_des = (target - horizontal) * (1.0 / tau);
@@ -1083,7 +1310,11 @@ impl Body {
         // tips back into it, and a hard turn leans into the corner. What it
         // is worth is `DRIVE_ASSIST`'s business.
         let angle = (a_des.norm() / GRAVITY).atan().min(LEAN_MAX);
-        let want_lean = if a_des.norm() > 1e-9 { a_des.normalize() * angle } else { Vec3::zeros() };
+        let want_lean = if a_des.norm() > 1e-9 {
+            a_des.normalize() * angle
+        } else {
+            Vec3::zeros()
+        };
         // The lean *slews*. A body does not snap into a lean, and neither does
         // the number: a first-order lag at `TAU_LEAN` is what makes the tip
         // read as a body committing to a direction rather than as a step
@@ -1099,7 +1330,9 @@ impl Body {
 
         // ---- the upright spring and the drive --------------------------------
         let mut torque = self.upright_torque(&r_bw, lean, omega);
-        let mut force = self.consts.drive(a_des, horizontal, self.spec.friction, normal);
+        let mut force = self
+            .consts
+            .drive(a_des, horizontal, self.spec.friction, normal);
         // **Standing on a hill is not sliding down it.** The friction
         // compensation above cancels the sand, and a cancelled sand cannot
         // hold a body on a slope: on the cove's six per cent beach the being
@@ -1117,15 +1350,22 @@ impl Body {
         // beach gets all of it, a boulder's face gets none, and there is no
         // step in between for a player to feel.
         if let Some(n) = self.support {
-            let hold = ((n.z - SLOPE_SLIP.cos()) / (SLOPE_HOLD.cos() - SLOPE_SLIP.cos())).clamp(0.0, 1.0);
+            let hold =
+                ((n.z - SLOPE_SLIP.cos()) / (SLOPE_HOLD.cos() - SLOPE_SLIP.cos())).clamp(0.0, 1.0);
             let g = Vec3::new(0.0, 0.0, -GRAVITY);
             force -= (g - n * g.dot(n)) * (self.consts.mass * hold);
         }
         force += water_force;
         torque += water_torque - omega * (medium.spin_damping() * self.consts.c * submerged);
 
-        let (torque, force) = (r_bw.transpose().mul_vec(torque), r_bw.transpose().mul_vec(force));
-        for (i, v) in [torque.x, torque.y, torque.z, force.x, force.y, force.z].into_iter().enumerate() {
+        let (torque, force) = (
+            r_bw.transpose().mul_vec(torque),
+            r_bw.transpose().mul_vec(force),
+        );
+        for (i, v) in [torque.x, torque.y, torque.z, force.x, force.y, force.z]
+            .into_iter()
+            .enumerate()
+        {
             self.state.ctrl[i] = v;
         }
 
@@ -1165,7 +1405,11 @@ impl Body {
                 mass += m;
             }
         }
-        if mass > 0.0 { moment * (1.0 / mass) } else { Vec3::zeros() }
+        if mass > 0.0 {
+            moment * (1.0 / mass)
+        } else {
+            Vec3::zeros()
+        }
     }
 
     /// The same, from the outside. The `Body` runs forward kinematics for it,
@@ -1199,7 +1443,11 @@ impl Body {
             let target = want.mul_vec(Vec3::z());
             let cross = axis.cross(target);
             let sin = cross.norm();
-            if sin > 1e-12 { cross * (sin.atan2(axis.dot(target)) / sin) } else { Vec3::zeros() }
+            if sin > 1e-12 {
+                cross * (sin.atan2(axis.dot(target)) / sin)
+            } else {
+                Vec3::zeros()
+            }
         };
         error * self.consts.k - omega * self.consts.c
     }
@@ -1227,7 +1475,12 @@ impl Body {
     /// given the medium's force on their own joints. Buoyancy that leans a
     /// body over is the part that matters and it survives; a wave that bends a
     /// knee does not, and does not have to yet.
-    fn medium_forces(&self, xforms: &[SpatialTransform], medium: &dyn Medium, velocity: Vec3) -> (Vec3, Vec3, f64) {
+    fn medium_forces(
+        &self,
+        xforms: &[SpatialTransform],
+        medium: &dyn Medium,
+        velocity: Vec3,
+    ) -> (Vec3, Vec3, f64) {
         let root = xforms[0].pos;
         let (mut force, mut torque, mut wet, mut mass) = (Vec3::zeros(), Vec3::zeros(), 0.0, 0.0);
         for (i, link) in self.spec.links.iter().enumerate() {
@@ -1237,7 +1490,12 @@ impl Body {
                 let inst = lump.geometry(link.pivot);
                 let centre = x.pos + to_world.mul_vec(inst.origin.pos);
                 let axis = to_world.mul_vec(inst.origin.rot.transpose().mul_vec(Vec3::z()));
-                let part = Immersed { geometry: &inst.geometry, centre, axis, velocity };
+                let part = Immersed {
+                    geometry: &inst.geometry,
+                    centre,
+                    axis,
+                    velocity,
+                };
                 let got = medium.immerse(&part);
                 force += got.force;
                 torque += (centre - root).cross(got.force);
@@ -1255,7 +1513,10 @@ impl Body {
     fn joint_pd(&mut self, xforms: &[SpatialTransform], targets: &[Vec3]) {
         for (i, link) in self.spec.links.iter().enumerate().skip(1) {
             let joint_idx = self.model.bodies[i].joint_idx;
-            let (q0, v0) = (self.model.q_offsets[joint_idx], self.model.v_offsets[joint_idx]);
+            let (q0, v0) = (
+                self.model.q_offsets[joint_idx],
+                self.model.v_offsets[joint_idx],
+            );
             let (k, c) = self.consts.joint[i];
             // What the limb weighs, held. The PD is then a spring on the
             // *error* rather than a spring that has to out-pull gravity, which
@@ -1272,7 +1533,11 @@ impl Body {
                     self.state.ctrl[v0] = k * (targets[i].dot(axis) - q) - c * qd + hold.dot(axis);
                 }
                 PivotKind::Spherical => {
-                    let current = quat_exp(&Vec3::new(self.state.q[q0], self.state.q[q0 + 1], self.state.q[q0 + 2]));
+                    let current = quat_exp(&Vec3::new(
+                        self.state.q[q0],
+                        self.state.q[q0 + 1],
+                        self.state.q[q0 + 2],
+                    ));
                     let want = quat_exp(&targets[i]);
                     // In the child's own frame, which is where its `ctrl` is.
                     let error = quat_log(&current.conjugate().mul(&want));
@@ -1311,7 +1576,13 @@ impl Body {
     /// points at it rather than failing.
     fn arm_targets(&self, xforms: &[SpatialTransform], arm: &Arm, goal: Vec3) -> (Vec3, f64) {
         let parent = self.spec.links[arm.shoulder].parent.unwrap_or(0);
-        arm_solve(&self.spec, arm, xforms[parent].rot.transpose(), xforms[arm.shoulder].pos, goal)
+        arm_solve(
+            &self.spec,
+            arm,
+            xforms[parent].rot.transpose(),
+            xforms[arm.shoulder].pos,
+            goal,
+        )
     }
 
     // ---- reading it back ---------------------------------------------------
@@ -1430,7 +1701,10 @@ impl Body {
     pub fn capsule_pose(&self) -> Option<(Vec3, Mat3)> {
         let (_, height) = self.spec.capsule?;
         let r_bw = self.body_to_world();
-        Some((self.root() + r_bw.mul_vec(Vec3::z()) * (height / 2.0 - self.consts.foot_drop), r_bw))
+        Some((
+            self.root() + r_bw.mul_vec(Vec3::z()) * (height / 2.0 - self.consts.foot_drop),
+            r_bw,
+        ))
     }
 
     /// The root's orientation: **body → world**, whose columns are the body's
@@ -1476,7 +1750,10 @@ impl Body {
             t: self.state.time,
             dt: self.model.dt,
             root: (self.root(), r_bw.transpose()),
-            root_vel: (r_bw.mul_vec(self.linear_velocity_body()), r_bw.mul_vec(self.angular_velocity_body())),
+            root_vel: (
+                r_bw.mul_vec(self.linear_velocity_body()),
+                r_bw.mul_vec(self.angular_velocity_body()),
+            ),
             facing: self.facing,
             lean: self.lean(),
             tilt: self.tilt,
@@ -1486,7 +1763,10 @@ impl Body {
                 .links
                 .iter()
                 .enumerate()
-                .map(|(i, link)| Part { name: link.name.clone(), pose: Pose::new(xforms[i].pos, xforms[i].rot.transpose()) })
+                .map(|(i, link)| Part {
+                    name: link.name.clone(),
+                    pose: Pose::new(xforms[i].pos, xforms[i].rot.transpose()),
+                })
                 .collect(),
             held: self.held().map(|(p, _)| p),
         }
@@ -1519,7 +1799,12 @@ impl Body {
     }
 
     fn body_to_world(&self) -> Mat3 {
-        quat_exp(&Vec3::new(self.state.q[0], self.state.q[1], self.state.q[2])).to_matrix()
+        quat_exp(&Vec3::new(
+            self.state.q[0],
+            self.state.q[1],
+            self.state.q[2],
+        ))
+        .to_matrix()
     }
 
     fn angular_velocity_body(&self) -> Vec3 {
@@ -1552,7 +1837,12 @@ pub struct BodyStep {
 impl BodyStep {
     pub fn new(body: Body, ground: Arc<dyn Ground>, medium: Arc<dyn Medium>) -> Self {
         let dt = body.dt();
-        Self { body: std::sync::Mutex::new(body), ground, medium, dt }
+        Self {
+            body: std::sync::Mutex::new(body),
+            ground,
+            medium,
+            dt,
+        }
     }
 }
 
@@ -1587,7 +1877,16 @@ fn link_inertia(link: &Link) -> SpatialInertia {
     let mut tensor = Mat3::zero();
     for (m, c, i) in parts {
         let d = c - com;
-        tensor = mat_add(tensor, mat_add(i, mat_scale(mat_sub(Mat3::from_diagonal(&Vec3::splat(d.norm_sq())), outer(d, d)), m)));
+        tensor = mat_add(
+            tensor,
+            mat_add(
+                i,
+                mat_scale(
+                    mat_sub(Mat3::from_diagonal(&Vec3::splat(d.norm_sq())), outer(d, d)),
+                    m,
+                ),
+            ),
+        );
     }
     SpatialInertia::new(mass, com - link.pivot, tensor)
 }
@@ -1603,7 +1902,13 @@ fn link_inertia(link: &Link) -> SpatialInertia {
 /// A free function and not a method because [`hand_for`] runs it with no body
 /// at all — one statement of the solve, two callers, and the test that holds
 /// them together is `sims/rune`'s.
-pub fn arm_solve(spec: &BodySpec, arm: &Arm, parent_rot: Mat3, shoulder_world: Vec3, goal: Vec3) -> (Vec3, f64) {
+pub fn arm_solve(
+    spec: &BodySpec,
+    arm: &Arm,
+    parent_rot: Mat3,
+    shoulder_world: Vec3,
+    goal: Vec3,
+) -> (Vec3, f64) {
     let shoulder_pivot = spec.links[arm.shoulder].pivot;
     let elbow_pivot = spec.links[arm.elbow].pivot;
     let hint = parent_rot.mul_vec(arm.hint);
@@ -1612,7 +1917,9 @@ pub fn arm_solve(spec: &BodySpec, arm: &Arm, parent_rot: Mat3, shoulder_world: V
     // The shoulder: the shortest rotation taking the rest upper-arm
     // direction onto the one the solve wants, read in the parent's frame.
     let rest_upper = (elbow_pivot - shoulder_pivot).normalize();
-    let want = parent_rot.transpose().mul_vec((elbow_world - shoulder_world).normalize());
+    let want = parent_rot
+        .transpose()
+        .mul_vec((elbow_world - shoulder_world).normalize());
     let shoulder = shortest_arc(rest_upper, want);
 
     // The elbow: the interior angle, less the one the rest pose has.
@@ -1644,7 +1951,10 @@ pub fn hand_for(spec: &BodySpec, root: Pose, goal: Vec3) -> Option<Pose> {
     let arm = spec.arm?;
     let parts = parts_for(spec, root, Some(goal));
     let x = parts[arm.elbow].pose;
-    Some(Pose::new(x.pos + x.rot.mul_vec(arm.hand - spec.links[arm.elbow].pivot), x.rot))
+    Some(Pose::new(
+        x.pos + x.rot.mul_vec(arm.hand - spec.links[arm.elbow].pivot),
+        x.rot,
+    ))
 }
 
 /// Every link of the rig, placed, with the body's root at `root`, every joint
@@ -1665,9 +1975,14 @@ pub fn parts_for(spec: &BodySpec, root: Pose, goal: Option<Vec3>) -> Vec<Part> {
     let mut parts: Vec<Part> = spec
         .links
         .iter()
-        .map(|l| Part { name: l.name.clone(), pose: Pose::new(root.pos + root.rot.mul_vec(l.pivot - root_pivot), root.rot) })
+        .map(|l| Part {
+            name: l.name.clone(),
+            pose: Pose::new(root.pos + root.rot.mul_vec(l.pivot - root_pivot), root.rot),
+        })
         .collect();
-    let (Some(arm), Some(goal)) = (spec.arm, goal) else { return parts };
+    let (Some(arm), Some(goal)) = (spec.arm, goal) else {
+        return parts;
+    };
 
     let shoulder_world = parts[arm.shoulder].pose.pos;
     let (turn, bend) = arm_solve(spec, &arm, root.rot, shoulder_world, goal);
@@ -1677,7 +1992,8 @@ pub fn parts_for(spec: &BodySpec, root: Pose, goal: Option<Vec3>) -> Vec<Part> {
         PivotKind::Spherical => Vec3::y(),
     };
     let r_fore = r_upper.mul_mat(&quat_exp(&(axis * bend)).to_matrix());
-    let elbow_world = shoulder_world + r_upper.mul_vec(spec.links[arm.elbow].pivot - spec.links[arm.shoulder].pivot);
+    let elbow_world = shoulder_world
+        + r_upper.mul_vec(spec.links[arm.elbow].pivot - spec.links[arm.shoulder].pivot);
     parts[arm.shoulder].pose = Pose::new(shoulder_world, r_upper);
     parts[arm.elbow].pose = Pose::new(elbow_world, r_fore);
     parts
@@ -1708,7 +2024,11 @@ fn shortest_arc(from: Vec3, to: Vec3) -> Vec3 {
             return Vec3::zeros();
         }
         // antiparallel: any perpendicular will do
-        let a = if from.z.abs() < 0.9 { Vec3::z() } else { Vec3::x() };
+        let a = if from.z.abs() < 0.9 {
+            Vec3::z()
+        } else {
+            Vec3::x()
+        };
         return from.cross(a).normalize() * PI;
     }
     cross * (sin.atan2(from.dot(to)) / sin)
@@ -1717,7 +2037,11 @@ fn shortest_arc(from: Vec3, to: Vec3) -> Vec3 {
 /// A rotation whose `+z` is `u`, as columns `(e1, e2, u)`.
 fn frame_from_z(u: Vec3) -> Mat3 {
     let z = u.normalize();
-    let a = if z.z.abs() < 0.9 { Vec3::z() } else { Vec3::x() };
+    let a = if z.z.abs() < 0.9 {
+        Vec3::z()
+    } else {
+        Vec3::x()
+    };
     let e1 = a.cross(z).normalize();
     Mat3::from_cols(e1, z.cross(e1), z)
 }
@@ -1727,11 +2051,19 @@ fn outer(a: Vec3, b: Vec3) -> Mat3 {
 }
 
 fn mat_add(a: Mat3, b: Mat3) -> Mat3 {
-    Mat3::from_cols(a.col(0) + b.col(0), a.col(1) + b.col(1), a.col(2) + b.col(2))
+    Mat3::from_cols(
+        a.col(0) + b.col(0),
+        a.col(1) + b.col(1),
+        a.col(2) + b.col(2),
+    )
 }
 
 fn mat_sub(a: Mat3, b: Mat3) -> Mat3 {
-    Mat3::from_cols(a.col(0) - b.col(0), a.col(1) - b.col(1), a.col(2) - b.col(2))
+    Mat3::from_cols(
+        a.col(0) - b.col(0),
+        a.col(1) - b.col(1),
+        a.col(2) - b.col(2),
+    )
 }
 
 fn mat_scale(a: Mat3, k: f64) -> Mat3 {
@@ -1745,18 +2077,42 @@ fn mat_to_quat(m: &Mat3) -> Quat {
     let trace = m00 + m11 + m22;
     let (w, x, y, z) = if trace > 0.0 {
         let s = (trace + 1.0).sqrt() * 2.0;
-        (0.25 * s, (m.get(2, 1) - m.get(1, 2)) / s, (m.get(0, 2) - m.get(2, 0)) / s, (m.get(1, 0) - m.get(0, 1)) / s)
+        (
+            0.25 * s,
+            (m.get(2, 1) - m.get(1, 2)) / s,
+            (m.get(0, 2) - m.get(2, 0)) / s,
+            (m.get(1, 0) - m.get(0, 1)) / s,
+        )
     } else if m00 > m11 && m00 > m22 {
         let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0;
-        ((m.get(2, 1) - m.get(1, 2)) / s, 0.25 * s, (m.get(0, 1) + m.get(1, 0)) / s, (m.get(0, 2) + m.get(2, 0)) / s)
+        (
+            (m.get(2, 1) - m.get(1, 2)) / s,
+            0.25 * s,
+            (m.get(0, 1) + m.get(1, 0)) / s,
+            (m.get(0, 2) + m.get(2, 0)) / s,
+        )
     } else if m11 > m22 {
         let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0;
-        ((m.get(0, 2) - m.get(2, 0)) / s, (m.get(0, 1) + m.get(1, 0)) / s, 0.25 * s, (m.get(1, 2) + m.get(2, 1)) / s)
+        (
+            (m.get(0, 2) - m.get(2, 0)) / s,
+            (m.get(0, 1) + m.get(1, 0)) / s,
+            0.25 * s,
+            (m.get(1, 2) + m.get(2, 1)) / s,
+        )
     } else {
         let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0;
-        ((m.get(1, 0) - m.get(0, 1)) / s, (m.get(0, 2) + m.get(2, 0)) / s, (m.get(1, 2) + m.get(2, 1)) / s, 0.25 * s)
+        (
+            (m.get(1, 0) - m.get(0, 1)) / s,
+            (m.get(0, 2) + m.get(2, 0)) / s,
+            (m.get(1, 2) + m.get(2, 1)) / s,
+            0.25 * s,
+        )
     };
-    Quat { w, v: Vec3::new(x, y, z) }.normalize()
+    Quat {
+        w,
+        v: Vec3::new(x, y, z),
+    }
+    .normalize()
 }
 
 /// Wrap an angle into `(-π, π]`, so a facing spun a hundred times reads the
@@ -1781,12 +2137,22 @@ impl Skeleton {
     /// `figure.rs` is millimetres with `+y` forward; this is metres with `+x`
     /// forward, which is [`hero_local`]'s one line.
     pub fn demo_hero() -> Self {
-        let d = |name: &str, fallback: f64| crate::material::named(name).map(|m| m.density).unwrap_or(fallback);
+        let d = |name: &str, fallback: f64| {
+            crate::material::named(name)
+                .map(|m| m.density)
+                .unwrap_or(fallback)
+        };
         let (leg_r, boot_r, arm_r, hand_r) = (0.056, 0.100, 0.064, 0.080);
         let hip = [hero_local(94.0, 0.0, 306.0), hero_local(-94.0, 0.0, 306.0)];
         let ankle = [hero_local(118.0, 0.0, 96.0), hero_local(-118.0, 0.0, 96.0)];
-        let shoulder = [hero_local(174.0, 0.0, 588.0), hero_local(-174.0, 0.0, 588.0)];
-        let hand = [hero_local(258.0, 66.0, 372.0), hero_local(-258.0, 66.0, 372.0)];
+        let shoulder = [
+            hero_local(174.0, 0.0, 588.0),
+            hero_local(-174.0, 0.0, 588.0),
+        ];
+        let hand = [
+            hero_local(258.0, 66.0, 372.0),
+            hero_local(-258.0, 66.0, 372.0),
+        ];
         // `Rig::LEG_SLACK` is 14 mm, and `thigh` is 0.53 of the drop plus it.
         let (thigh, shin) = (0.53 * 0.224, 0.224 - 0.53 * 0.224);
         let knee_hint = hero_local(0.0, 1.0, 0.0);
@@ -1795,8 +2161,20 @@ impl Skeleton {
             two_link(hip[1], ankle[1], thigh, shin, knee_hint),
         ];
         let elbow = [
-            two_link(shoulder[0], hand[0], 0.208, 0.196, hero_local(1.0, -0.34, -0.16)),
-            two_link(shoulder[1], hand[1], 0.208, 0.196, hero_local(-1.0, -0.34, -0.16)),
+            two_link(
+                shoulder[0],
+                hand[0],
+                0.208,
+                0.196,
+                hero_local(1.0, -0.34, -0.16),
+            ),
+            two_link(
+                shoulder[1],
+                hand[1],
+                0.208,
+                0.196,
+                hero_local(-1.0, -0.34, -0.16),
+            ),
         ];
         Self {
             torso: hero_local(0.0, 0.0, 306.0),

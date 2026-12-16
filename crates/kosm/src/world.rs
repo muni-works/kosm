@@ -43,7 +43,10 @@ pub struct Param {
 
 impl Param {
     pub fn new(name: impl Into<String>, value: f64) -> Self {
-        Self { name: name.into(), value }
+        Self {
+            name: name.into(),
+            value,
+        }
     }
 }
 
@@ -59,7 +62,12 @@ pub struct Material {
 
 impl Default for Material {
     fn default() -> Self {
-        Self { name: String::new(), albedo: [0.5, 0.5, 0.5], roughness: 0.5, metallic: 0.0 }
+        Self {
+            name: String::new(),
+            albedo: [0.5, 0.5, 0.5],
+            roughness: 0.5,
+            metallic: 0.0,
+        }
     }
 }
 
@@ -97,7 +105,13 @@ impl World {
 
     /// The same, when the model is already shared — a rollout's inner loop.
     pub fn from_shared(model: Arc<Model>, state: State) -> Self {
-        Self { model, state, materials: Vec::new(), lights: Vec::new(), params: Vec::new() }
+        Self {
+            model,
+            state,
+            materials: Vec::new(),
+            lights: Vec::new(),
+            params: Vec::new(),
+        }
     }
 
     /// The phyz view, by reference. Lossless: this is the same model and the
@@ -261,7 +275,9 @@ pub fn demo_marble() -> (Model, State) {
     model.bodies[1].collisions = vec![phyz_model::GeomInstance {
         name: Some("plate".into()),
         origin: SpatialTransform::identity(),
-        geometry: Geometry::Box { half_extents: Vec3::new(0.1, 0.1, 0.005) },
+        geometry: Geometry::Box {
+            half_extents: Vec3::new(0.1, 0.1, 0.005),
+        },
     }];
     model.bodies[1].visuals = model.bodies[1].collisions.clone();
     let mut state = model.default_state();
@@ -299,11 +315,17 @@ mod tests {
     #[test]
     fn columns_are_named_and_flat() {
         let (m, s) = demo_marble();
-        let w = World::from_phyz(m, s)
-            .with_lights(vec![Light { name: "key".into(), pos: [0.0, 0.0, 1.0], power: 12.0 }]);
+        let w = World::from_phyz(m, s).with_lights(vec![Light {
+            name: "key".into(),
+            pos: [0.0, 0.0, 1.0],
+            power: 12.0,
+        }]);
         let cols = w.columns();
         let names: Vec<&str> = cols.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["q", "v", "ctrl", "time", "lights.pos", "lights.power"]);
+        assert_eq!(
+            names,
+            ["q", "v", "ctrl", "time", "lights.pos", "lights.power"]
+        );
         assert_eq!(cols[0].1.len(), w.model().nq);
     }
 }

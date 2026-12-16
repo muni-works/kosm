@@ -69,7 +69,7 @@ pub use fuse::{DepthFrame, FusedGrid};
 pub use manifest::{Map, MapManifest};
 pub use mesh::TriMesh;
 pub use object::{Object, ObjectManifest};
-pub use paint::{read_vertex_colours, ColourCloud};
+pub use paint::{ColourCloud, read_vertex_colours};
 pub use room::{FloorFrame, RoomBakeParams, RoomDerived};
 pub use sdf::SdfGrid;
 pub use stream::{BrickKey, BrickMesh, BrickWalker, Bricked, MapInfo};

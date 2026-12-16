@@ -47,8 +47,19 @@ pub struct Prims {
 
 impl Prims {
     fn primitive(&mut self, kind: u8, dims: [f64; 4], build: impl FnOnce() -> Solid) -> Arc<Solid> {
-        let key = (kind, [dims[0].to_bits(), dims[1].to_bits(), dims[2].to_bits(), dims[3].to_bits()]);
-        self.prims.entry(key).or_insert_with(|| Arc::new(build())).clone()
+        let key = (
+            kind,
+            [
+                dims[0].to_bits(),
+                dims[1].to_bits(),
+                dims[2].to_bits(),
+                dims[3].to_bits(),
+            ],
+        );
+        self.prims
+            .entry(key)
+            .or_insert_with(|| Arc::new(build()))
+            .clone()
     }
 
     /// How many distinct primitive solids have been built.
@@ -67,7 +78,9 @@ pub fn instances(doc: &Document, root: NodeId, prims: &mut Prims) -> anyhow::Res
 /// A child's placement carried by the frame it was found in. `Transform`'s
 /// matrix acts on column vectors, so the outer frame is on the left.
 fn compose(outer: &Transform, inner: &Transform) -> Transform {
-    Transform { matrix: outer.matrix * inner.matrix }
+    Transform {
+        matrix: outer.matrix * inner.matrix,
+    }
 }
 
 /// vcad `Rotate` is Euler XYZ in degrees: X first, then Y, then Z.
@@ -85,7 +98,10 @@ fn walk(
     prims: &mut Prims,
     out: &mut Vec<Instance>,
 ) -> anyhow::Result<()> {
-    let node = doc.nodes.get(&id).ok_or_else(|| anyhow::anyhow!("node {id} missing"))?;
+    let node = doc
+        .nodes
+        .get(&id)
+        .ok_or_else(|| anyhow::anyhow!("node {id} missing"))?;
     match &node.op {
         CsgOp::Empty => Ok(()),
         CsgOp::Union { left, right } => {
@@ -96,23 +112,44 @@ fn walk(
             let f = compose(frame, &Transform::translation(offset.x, offset.y, offset.z));
             walk(doc, *child, &f, prims, out)
         }
-        CsgOp::Rotate { child, angles } => walk(doc, *child, &compose(frame, &euler_xyz_deg(angles)), prims, out),
+        CsgOp::Rotate { child, angles } => walk(
+            doc,
+            *child,
+            &compose(frame, &euler_xyz_deg(angles)),
+            prims,
+            out,
+        ),
         // Patterns are unions of transformed copies, laid out exactly as
         // `vcad_kernel::Solid::{linear,circular}_pattern` lays them out: copy 0
         // is the child itself; copy i is offset by i·spacing, or turned by
         // i·(angle/count) about the axis through `axis_origin`.
-        CsgOp::LinearPattern { child, direction, count, spacing } => {
+        CsgOp::LinearPattern {
+            child,
+            direction,
+            count,
+            spacing,
+        } => {
             let d = Vec3::new(direction.x, direction.y, direction.z);
             let n = d.norm();
             let copies = if *count < 2 || n < 1e-12 { 1 } else { *count };
             for i in 0..copies {
-                let s = if n < 1e-12 { Vec3::zeros() } else { d * (spacing * i as f64 / n) };
+                let s = if n < 1e-12 {
+                    Vec3::zeros()
+                } else {
+                    d * (spacing * i as f64 / n)
+                };
                 let f = compose(frame, &Transform::translation(s.x, s.y, s.z));
                 walk(doc, *child, &f, prims, out)?;
             }
             Ok(())
         }
-        CsgOp::CircularPattern { child, axis_origin, axis_dir, count, angle_deg } => {
+        CsgOp::CircularPattern {
+            child,
+            axis_origin,
+            axis_dir,
+            count,
+            angle_deg,
+        } => {
             let axis = Vec3::new(axis_dir.x, axis_dir.y, axis_dir.z);
             let n = axis.norm();
             let copies = if *count < 2 || n < 1e-12 { 1 } else { *count };
@@ -134,43 +171,81 @@ fn walk(
         CsgOp::Cube { size } => {
             let (x, y, z) = (size.x, size.y, size.z);
             let solid = prims.primitive(0, [x, y, z, 0.0], || Solid::cube(x, y, z));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
-        CsgOp::Cylinder { radius, height, segments } => {
+        CsgOp::Cylinder {
+            radius,
+            height,
+            segments,
+        } => {
             let (r, h, s) = (*radius, *height, *segments);
             let solid = prims.primitive(1, [r, h, s as f64, 0.0], || Solid::cylinder(r, h, s));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
         CsgOp::Sphere { radius, segments } => {
             let (r, s) = (*radius, *segments);
             let solid = prims.primitive(2, [r, s as f64, 0.0, 0.0], || Solid::sphere(r, s));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
-        CsgOp::Torus { major_radius, minor_radius, segments } => {
+        CsgOp::Torus {
+            major_radius,
+            minor_radius,
+            segments,
+        } => {
             let (a, b, s) = (*major_radius, *minor_radius, *segments);
             let solid = prims.primitive(3, [a, b, s as f64, 0.0], || Solid::torus(a, b, s));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
-        CsgOp::Cone { radius_bottom, radius_top, height, segments } => {
+        CsgOp::Cone {
+            radius_bottom,
+            radius_top,
+            height,
+            segments,
+        } => {
             let (a, b, h, s) = (*radius_bottom, *radius_top, *height, *segments);
             let solid = prims.primitive(4, [a, b, h, s as f64], || Solid::cone(a, b, h, s));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
         CsgOp::Wedge { size } => {
             let (x, y, z) = (size.x, size.y, size.z);
             let solid = prims.primitive(5, [x, y, z, 0.0], || Solid::wedge(x, y, z));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
-        CsgOp::Prism { sides, radius, height } => {
+        CsgOp::Prism {
+            sides,
+            radius,
+            height,
+        } => {
             let (n, r, h) = (*sides, *radius, *height);
             let solid = prims.primitive(6, [n as f64, r, h, 0.0], || Solid::prism(n, r, h));
-            out.push(Instance { solid, to_world: frame.clone() });
+            out.push(Instance {
+                solid,
+                to_world: frame.clone(),
+            });
             Ok(())
         }
         // A genuine boolean, or an op with no instancing reading: evaluate that
@@ -187,7 +262,10 @@ fn walk(
                 }
             };
             if let Some(solid) = solid {
-                out.push(Instance { solid, to_world: frame.clone() });
+                out.push(Instance {
+                    solid,
+                    to_world: frame.clone(),
+                });
             }
             Ok(())
         }

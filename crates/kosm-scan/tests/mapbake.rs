@@ -78,11 +78,22 @@ fn phone_scan_to_loadable_map() {
     );
 
     // The map frame contract holds: above the walkable face, distance = z.
-    let d = map.standable().unwrap().sample(Vec3::new(0.0, 0.0, 0.05)).expect("inside grid");
+    let d = map
+        .standable()
+        .unwrap()
+        .sample(Vec3::new(0.0, 0.0, 0.05))
+        .expect("inside grid");
     assert!((d - 0.05).abs() < 1e-4, "sdf above floor = {d}, want 0.05");
     // And below it is inside the slab.
-    let d = map.standable().unwrap().sample(Vec3::new(0.0, 0.0, -0.05)).expect("inside grid");
-    assert!(d < 0.0, "below the floor should be inside the slab, got {d}");
+    let d = map
+        .standable()
+        .unwrap()
+        .sample(Vec3::new(0.0, 0.0, -0.05))
+        .expect("inside grid");
+    assert!(
+        d < 0.0,
+        "below the floor should be inside the slab, got {d}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

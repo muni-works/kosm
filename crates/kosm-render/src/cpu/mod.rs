@@ -72,9 +72,9 @@ pub mod light;
 pub mod material;
 pub mod rng;
 pub mod scene;
-pub mod texture;
 #[cfg(test)]
 mod testing;
+pub mod texture;
 
 pub use atrous::*;
 pub use camera::*;

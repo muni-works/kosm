@@ -21,17 +21,29 @@ use rayon::prelude::*;
 /// Per-substep share of the mass-based J blended into the integrated J.
 /// How many drop/foam candidates the GPU picker may hand back per frame.
 pub fn cand_cap() -> u32 {
-    std::env::var("KOSM_CAND").ok().and_then(|v| v.parse().ok()).unwrap_or(400_000)
+    std::env::var("KOSM_CAND")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(400_000)
 }
 
 pub fn j_relax() -> f64 {
-    std::env::var("KOSM_JRELAX").ok().and_then(|v| v.parse().ok()).unwrap_or(0.02)
+    std::env::var("KOSM_JRELAX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.02)
 }
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Nanoseconds spent per phase of `Water::step` since the last `take_prof`:
 /// zero, bin, p2g, grid, g2p.
-static PROF: [AtomicU64; 5] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PROF: [AtomicU64; 5] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
 fn prof(slot: usize, t: &mut std::time::Instant) {
     PROF[slot].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
     *t = std::time::Instant::now();
@@ -106,7 +118,11 @@ impl Body {
     pub fn sdf(&self, p: Vec3) -> (f64, Vec3) {
         let (a, b, c) = self.frame();
         let rel = p - self.centre;
-        let l = Vec3::new(rel.dot(&a) / self.semi[0], rel.dot(&b) / self.semi[1], rel.dot(&c) / self.semi[2]);
+        let l = Vec3::new(
+            rel.dot(&a) / self.semi[0],
+            rel.dot(&b) / self.semi[1],
+            rel.dot(&c) / self.semi[2],
+        );
         let k0 = l.norm();
         let l2 = Vec3::new(l.x / self.semi[0], l.y / self.semi[1], l.z / self.semi[2]);
         let k1 = l2.norm().max(1e-9);
@@ -140,7 +156,10 @@ impl Water {
         // KOSM_PPC particles per cell along each axis (default 2, so 8 per
         // cell): one per cell makes the density estimate too noisy and the
         // water boils
-        let ppa: usize = std::env::var("KOSM_PPC").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        let ppa: usize = std::env::var("KOSM_PPC")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2);
         let sp = h / ppa as f64;
         let mut px = -bx + sp * 0.5;
         while px < bx - sp * 0.25 {
@@ -150,7 +169,11 @@ impl Water {
                 if px.hypot(py) <= box_half() {
                     let mut pz = -depth + sp * 0.5;
                     while pz < -sp * 0.25 {
-                        x.push(Vec3::new(px + rnd() * sp * 0.6, py + rnd() * sp * 0.6, pz + rnd() * sp * 0.6));
+                        x.push(Vec3::new(
+                            px + rnd() * sp * 0.6,
+                            py + rnd() * sp * 0.6,
+                            pz + rnd() * sp * 0.6,
+                        ));
                         pz += sp;
                     }
                 }
@@ -179,7 +202,10 @@ impl Water {
             // 0.9 carried a hundred times the kinetic noise of 0.5 in a settled
             // pool (548 J vs 5 J at 5 cm) with the same packing; see
             // tests/olympic.rs settled_water_energy_is_steady
-            flip: std::env::var("KOSM_FLIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5),
+            flip: std::env::var("KOSM_FLIP")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.5),
             bulk,
             time: 0.0,
             interior_mass: 0.0,
@@ -205,8 +231,18 @@ impl Water {
         for di in 0..3 {
             for dj in 0..3 {
                 for dk in 0..3 {
-                    let (i, j, k) = (base.x as i64 + di as i64, base.y as i64 + dj as i64, base.z as i64 + dk as i64);
-                    if i < 1 || j < 1 || k < 1 || i + 1 >= self.nx as i64 || j + 1 >= self.ny as i64 || k + 1 >= self.nz as i64 {
+                    let (i, j, k) = (
+                        base.x as i64 + di as i64,
+                        base.y as i64 + dj as i64,
+                        base.z as i64 + dk as i64,
+                    );
+                    if i < 1
+                        || j < 1
+                        || k < 1
+                        || i + 1 >= self.nx as i64
+                        || j + 1 >= self.ny as i64
+                        || k + 1 >= self.nz as i64
+                    {
                         continue;
                     }
                     let wt = w[0][di] * w[1][dj] * w[2][dk];
@@ -215,7 +251,11 @@ impl Water {
                     for a in -1..=1i64 {
                         for b in -1..=1i64 {
                             for c in -1..=1i64 {
-                                acc += self.g_mass[self.idx((i + a) as usize, (j + b) as usize, (k + c) as usize)];
+                                acc += self.g_mass[self.idx(
+                                    (i + a) as usize,
+                                    (j + b) as usize,
+                                    (k + c) as usize,
+                                )];
                             }
                         }
                     }
@@ -315,12 +355,15 @@ impl Water {
                     c
                 },
             )
-            .reduce(|| vec![0usize; ngroups + 1], |mut a, b| {
-                for (x, y) in a.iter_mut().zip(&b) {
-                    *x += y;
-                }
-                a
-            });
+            .reduce(
+                || vec![0usize; ngroups + 1],
+                |mut a, b| {
+                    for (x, y) in a.iter_mut().zip(&b) {
+                        *x += y;
+                    }
+                    a
+                },
+            );
         for g in 0..ngroups {
             counts[g + 1] += counts[g];
         }
@@ -333,7 +376,16 @@ impl Water {
         self.order = order;
         prof(1, &mut pt);
         {
-            let Water { x, v, c, j, g_mass, g_mom, order, .. } = &mut *self;
+            let Water {
+                x,
+                v,
+                c,
+                j,
+                g_mass,
+                g_mom,
+                order,
+                ..
+            } = &mut *self;
             let (x, v, c, j, order) = (&*x, &*v, &*c, &*j, &*order);
             #[derive(Clone, Copy)]
             struct Grid(*mut f64, *mut Vec3);
@@ -343,45 +395,57 @@ impl Water {
             let idx = |i: usize, jj: usize, k: usize| (k * ny + jj) * nx + i;
             for colour in 0..4 {
                 let (cx, cy) = (colour % 2, colour / 2);
-                (0..ngroups).into_par_iter().filter(|g| (g % ngx) % 2 == cx && (g / ngx) % 2 == cy).for_each(|g| {
-                    let grid = grid;
-                    for &p in &order[counts[g]..counts[g + 1]] {
-                        let p = p as usize;
-                        let xp = x[p];
-                        let base = ((xp - origin) * inv_h - Vec3::new(0.5, 0.5, 0.5)).map_floor();
-                        let fx = (xp - origin) * inv_h - base;
-                        let w = weights(fx);
-                        // pressure from the equation of state: p = K (1/J − 1), clamped so
-                        // stretched (splashing) water does not pull
-                        let jp = j[p];
-                        let pressure = (bulk * (1.0 / jp - 1.0)).max(0.0);
-                        let stress = Mat3::identity() * (-pressure);
-                        let affine = stress * (-dt * vol0 * jp * d_inv) + c[p] * mass;
-                        let mv = v[p] * mass;
-                        let bi = base.x as i64;
-                        let bj = base.y as i64;
-                        let bk = base.z as i64;
-                        for di in 0..3 {
-                            for dj in 0..3 {
-                                for dk in 0..3 {
-                                    let (i, jj, k) = (bi + di as i64, bj + dj as i64, bk + dk as i64);
-                                    if i < 0 || jj < 0 || k < 0 || i >= nx as i64 || jj >= ny as i64 || k >= nz as i64 {
-                                        continue;
-                                    }
-                                    let dpos = (Vec3::new(di as f64, dj as f64, dk as f64) - fx) * h;
-                                    let wt = w[0][di] * w[1][dj] * w[2][dk];
-                                    let gi = idx(i as usize, jj as usize, k as usize);
-                                    // SAFETY: groups of one colour touch disjoint (i, j) columns (see above),
-                                    // and gi is in bounds by the check just made.
-                                    unsafe {
-                                        *grid.0.add(gi) += wt * mass;
-                                        *grid.1.add(gi) += (mv + affine * dpos) * wt;
+                (0..ngroups)
+                    .into_par_iter()
+                    .filter(|g| (g % ngx) % 2 == cx && (g / ngx) % 2 == cy)
+                    .for_each(|g| {
+                        let grid = grid;
+                        for &p in &order[counts[g]..counts[g + 1]] {
+                            let p = p as usize;
+                            let xp = x[p];
+                            let base =
+                                ((xp - origin) * inv_h - Vec3::new(0.5, 0.5, 0.5)).map_floor();
+                            let fx = (xp - origin) * inv_h - base;
+                            let w = weights(fx);
+                            // pressure from the equation of state: p = K (1/J − 1), clamped so
+                            // stretched (splashing) water does not pull
+                            let jp = j[p];
+                            let pressure = (bulk * (1.0 / jp - 1.0)).max(0.0);
+                            let stress = Mat3::identity() * (-pressure);
+                            let affine = stress * (-dt * vol0 * jp * d_inv) + c[p] * mass;
+                            let mv = v[p] * mass;
+                            let bi = base.x as i64;
+                            let bj = base.y as i64;
+                            let bk = base.z as i64;
+                            for di in 0..3 {
+                                for dj in 0..3 {
+                                    for dk in 0..3 {
+                                        let (i, jj, k) =
+                                            (bi + di as i64, bj + dj as i64, bk + dk as i64);
+                                        if i < 0
+                                            || jj < 0
+                                            || k < 0
+                                            || i >= nx as i64
+                                            || jj >= ny as i64
+                                            || k >= nz as i64
+                                        {
+                                            continue;
+                                        }
+                                        let dpos =
+                                            (Vec3::new(di as f64, dj as f64, dk as f64) - fx) * h;
+                                        let wt = w[0][di] * w[1][dj] * w[2][dk];
+                                        let gi = idx(i as usize, jj as usize, k as usize);
+                                        // SAFETY: groups of one colour touch disjoint (i, j) columns (see above),
+                                        // and gi is in bounds by the check just made.
+                                        unsafe {
+                                            *grid.0.add(gi) += wt * mass;
+                                            *grid.1.add(gi) += (mv + affine * dpos) * wt;
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                });
+                    });
             }
         }
         prof(2, &mut pt);
@@ -397,7 +461,10 @@ impl Water {
             ((di * di + dj * dj) as f64) > r2
         };
         // ---- grid: gravity, walls, the body ----  (parallel over rows)
-        let (lo, hi) = (origin + Vec3::new(2.0, 2.0, 2.0) * h, origin + Vec3::new((nx - 3) as f64, (ny - 3) as f64, (nz - 3) as f64) * h);
+        let (lo, hi) = (
+            origin + Vec3::new(2.0, 2.0, 2.0) * h,
+            origin + Vec3::new((nx - 3) as f64, (ny - 3) as f64, (nz - 3) as f64) * h,
+        );
         let (reaction, interior) = self
             .g_mom
             .par_chunks_mut(nx)
@@ -420,12 +487,24 @@ impl Water {
                         vel.z -= GRAVITY * dt;
                         let xi = origin + Vec3::new(i as f64, jj as f64, k as f64) * h;
                         // the pool: floor and walls, free-slip
-                        if xi.x < lo.x && vel.x < 0.0 { vel.x = 0.0; }
-                        if xi.x > hi.x && vel.x > 0.0 { vel.x = 0.0; }
-                        if xi.y < lo.y && vel.y < 0.0 { vel.y = 0.0; }
-                        if xi.y > hi.y && vel.y > 0.0 { vel.y = 0.0; }
-                        if xi.z < lo.z && vel.z < 0.0 { vel.z = 0.0; }
-                        if xi.z > hi.z && vel.z > 0.0 { vel.z = 0.0; }
+                        if xi.x < lo.x && vel.x < 0.0 {
+                            vel.x = 0.0;
+                        }
+                        if xi.x > hi.x && vel.x > 0.0 {
+                            vel.x = 0.0;
+                        }
+                        if xi.y < lo.y && vel.y < 0.0 {
+                            vel.y = 0.0;
+                        }
+                        if xi.y > hi.y && vel.y > 0.0 {
+                            vel.y = 0.0;
+                        }
+                        if xi.z < lo.z && vel.z < 0.0 {
+                            vel.z = 0.0;
+                        }
+                        if xi.z > hi.z && vel.z > 0.0 {
+                            vel.z = 0.0;
+                        }
                         // the sponge: the box's outer band damps the motion so
                         // waves leave for the far field instead of reflecting
                         let inset = super::region_inset(xi.x, xi.y);
@@ -568,94 +647,121 @@ impl Water {
         // particles stay on the fluid side of the wall plane (origin + 2h);
         // half a cell beyond it was a band that packed 2x
         let e = 2.0 * h;
-        let (xmax, ymax, zmax) = (origin.x + (nx - 1) as f64 * h - e, origin.y + (ny - 1) as f64 * h - e, origin.z + (nz - 1) as f64 * h - e);
+        let (xmax, ymax, zmax) = (
+            origin.x + (nx - 1) as f64 * h - e,
+            origin.y + (ny - 1) as f64 * h - e,
+            origin.z + (nz - 1) as f64 * h - e,
+        );
         let proj = {
-            let Water { x, v, c, j, g_mass, g_mom, g_vel_old, .. } = &mut *self;
+            let Water {
+                x,
+                v,
+                c,
+                j,
+                g_mass,
+                g_mom,
+                g_vel_old,
+                ..
+            } = &mut *self;
             let (g_mass, g_mom, g_vel_old, g_blur) = (&*g_mass, &*g_mom, &*g_vel_old, &g_blur);
-            x.par_iter_mut().zip(v.par_iter_mut()).zip(c.par_iter_mut()).zip(j.par_iter_mut()).map(|(((xp, vp), cp), jp)| {
-                let base = ((*xp - origin) * inv_h - Vec3::new(0.5, 0.5, 0.5)).map_floor();
-                let fx = (*xp - origin) * inv_h - base;
-                let w = weights(fx);
-                let mut vnew = Vec3::zeros();
-                let mut dv = Vec3::zeros();
-                let mut b = zero3();
-                let mut rho = 0.0;
-                let bi = base.x as i64;
-                let bj = base.y as i64;
-                let bk = base.z as i64;
-                for di in 0..3 {
-                    for dj in 0..3 {
-                        for dk in 0..3 {
-                            let (i, jj, k) = (bi + di as i64, bj + dj as i64, bk + dk as i64);
-                            if i < 0 || jj < 0 || k < 0 || i >= nx as i64 || jj >= ny as i64 || k >= nz as i64 {
-                                continue;
+            x.par_iter_mut()
+                .zip(v.par_iter_mut())
+                .zip(c.par_iter_mut())
+                .zip(j.par_iter_mut())
+                .map(|(((xp, vp), cp), jp)| {
+                    let base = ((*xp - origin) * inv_h - Vec3::new(0.5, 0.5, 0.5)).map_floor();
+                    let fx = (*xp - origin) * inv_h - base;
+                    let w = weights(fx);
+                    let mut vnew = Vec3::zeros();
+                    let mut dv = Vec3::zeros();
+                    let mut b = zero3();
+                    let mut rho = 0.0;
+                    let bi = base.x as i64;
+                    let bj = base.y as i64;
+                    let bk = base.z as i64;
+                    for di in 0..3 {
+                        for dj in 0..3 {
+                            for dk in 0..3 {
+                                let (i, jj, k) = (bi + di as i64, bj + dj as i64, bk + dk as i64);
+                                if i < 0
+                                    || jj < 0
+                                    || k < 0
+                                    || i >= nx as i64
+                                    || jj >= ny as i64
+                                    || k >= nz as i64
+                                {
+                                    continue;
+                                }
+                                let g = (k as usize * ny + jj as usize) * nx + i as usize;
+                                // the density the pressure sees: mirrored at the walls (see g_blur)
+                                let gr = (k.clamp(2, nz as i64 - 3) as usize * ny
+                                    + jj.clamp(2, ny as i64 - 3) as usize)
+                                    * nx
+                                    + i.clamp(2, nx as i64 - 3) as usize;
+                                rho += w[0][di] * w[1][dj] * w[2][dk] * g_blur[gr];
+                                let m = g_mass[g];
+                                if m <= 0.0 {
+                                    continue;
+                                }
+                                let dpos = (Vec3::new(di as f64, dj as f64, dk as f64) - fx) * h;
+                                let wt = w[0][di] * w[1][dj] * w[2][dk];
+                                let gv = g_mom[g] / m;
+                                vnew += gv * wt;
+                                dv += (gv - g_vel_old[g]) * wt;
+                                b = b + outer(gv * wt, dpos);
                             }
-                            let g = (k as usize * ny + jj as usize) * nx + i as usize;
-                            // the density the pressure sees: mirrored at the walls (see g_blur)
-                            let gr = (k.clamp(2, nz as i64 - 3) as usize * ny + jj.clamp(2, ny as i64 - 3) as usize) * nx + i.clamp(2, nx as i64 - 3) as usize;
-                            rho += w[0][di] * w[1][dj] * w[2][dk] * g_blur[gr];
-                            let m = g_mass[g];
-                            if m <= 0.0 {
-                                continue;
-                            }
-                            let dpos = (Vec3::new(di as f64, dj as f64, dk as f64) - fx) * h;
-                            let wt = w[0][di] * w[1][dj] * w[2][dk];
-                            let gv = g_mom[g] / m;
-                            vnew += gv * wt;
-                            dv += (gv - g_vel_old[g]) * wt;
-                            b = b + outer(gv * wt, dpos);
                         }
                     }
-                }
-                // FLIP keeps the particle's own velocity and adds the grid's change;
-                // PIC takes the grid's velocity. The blend is the usual trade of
-                // dissipation for noise.
-                *vp = ((*vp + dv) * flip + vnew * (1.0 - flip)) * damp;
-                *cp = b * d_inv;
-                // volume from the mass around the particle, not from
-                // integrating the divergence: the integral drifts from the
-                // real density and the column then packs down with no
-                // pressure to stop it (60% denser after a 0.6 s settle)
-                // integrate J from the divergence (calm), but relax it toward
-                // the mass density (true) so the two cannot drift apart: pure
-                // integration packed the column 60% denser; pure mass boils
-                // integrate J from the divergence, relaxed toward the mass
-                // density at J_RELAX per substep. Tried and rejected: pure
-                // integration (drifts, the column packed 60% and "drained"),
-                // instantaneous mass density (boils, raw or blurred), a
-                // moving average of the mass density (lags the pressure and
-                // explodes). This is calm and does not drift; it does hold
-                // the column ~15% denser than rest, an open item.
-                let j_int = *jp * (1.0 + dt * (cp[(0, 0)] + cp[(1, 1)] + cp[(2, 2)]));
-                let j_mass = full / rho.max(1e-12);
-                *jp = (j_int + (j_mass - j_int) * j_relax()).clamp(0.5, 2.0);
-                *xp += vnew * dt;
-                // keep particles in the box
-                xp.x = xp.x.clamp(origin.x + e, xmax);
-                xp.y = xp.y.clamp(origin.y + e, ymax);
-                xp.z = xp.z.clamp(origin.z + e, zmax);
-                // and out of the body: the grid's constraint leaks (the melon
-                // was filling with water and sank), so particles inside are
-                // put back on its surface with no inward relative velocity
-                let (d, n) = body.sdf(*xp);
-                let mut kick = Vec3::zeros();
-                if d < 0.0 {
-                    // a quarter cell clear of the surface, so the next
-                    // substep's pressure does not put it straight back
-                    *xp -= n * (d - 0.25 * h);
-                    let vn = (*vp - body.vel).dot(&n);
-                    if vn < 0.0 {
-                        *vp -= n * vn;
-                        // this is the body pushing on the water just as the
-                        // grid constraint is, and it goes in the same ledger:
-                        // unbooked, the melon feels every impulse it hands out
-                        // here for free, and the free ones are the ones that
-                        // would have held it up
-                        kick = -n * vn * mass;
+                    // FLIP keeps the particle's own velocity and adds the grid's change;
+                    // PIC takes the grid's velocity. The blend is the usual trade of
+                    // dissipation for noise.
+                    *vp = ((*vp + dv) * flip + vnew * (1.0 - flip)) * damp;
+                    *cp = b * d_inv;
+                    // volume from the mass around the particle, not from
+                    // integrating the divergence: the integral drifts from the
+                    // real density and the column then packs down with no
+                    // pressure to stop it (60% denser after a 0.6 s settle)
+                    // integrate J from the divergence (calm), but relax it toward
+                    // the mass density (true) so the two cannot drift apart: pure
+                    // integration packed the column 60% denser; pure mass boils
+                    // integrate J from the divergence, relaxed toward the mass
+                    // density at J_RELAX per substep. Tried and rejected: pure
+                    // integration (drifts, the column packed 60% and "drained"),
+                    // instantaneous mass density (boils, raw or blurred), a
+                    // moving average of the mass density (lags the pressure and
+                    // explodes). This is calm and does not drift; it does hold
+                    // the column ~15% denser than rest, an open item.
+                    let j_int = *jp * (1.0 + dt * (cp[(0, 0)] + cp[(1, 1)] + cp[(2, 2)]));
+                    let j_mass = full / rho.max(1e-12);
+                    *jp = (j_int + (j_mass - j_int) * j_relax()).clamp(0.5, 2.0);
+                    *xp += vnew * dt;
+                    // keep particles in the box
+                    xp.x = xp.x.clamp(origin.x + e, xmax);
+                    xp.y = xp.y.clamp(origin.y + e, ymax);
+                    xp.z = xp.z.clamp(origin.z + e, zmax);
+                    // and out of the body: the grid's constraint leaks (the melon
+                    // was filling with water and sank), so particles inside are
+                    // put back on its surface with no inward relative velocity
+                    let (d, n) = body.sdf(*xp);
+                    let mut kick = Vec3::zeros();
+                    if d < 0.0 {
+                        // a quarter cell clear of the surface, so the next
+                        // substep's pressure does not put it straight back
+                        *xp -= n * (d - 0.25 * h);
+                        let vn = (*vp - body.vel).dot(&n);
+                        if vn < 0.0 {
+                            *vp -= n * vn;
+                            // this is the body pushing on the water just as the
+                            // grid constraint is, and it goes in the same ledger:
+                            // unbooked, the melon feels every impulse it hands out
+                            // here for free, and the free ones are the ones that
+                            // would have held it up
+                            kick = -n * vn * mass;
+                        }
                     }
-                }
-                kick
-            }).reduce(Vec3::zeros, |a, b| a + b)
+                    kick
+                })
+                .reduce(Vec3::zeros, |a, b| a + b)
         };
         prof(4, &mut pt);
         self.time += dt;
@@ -671,17 +777,44 @@ impl Water {
     pub fn enable_gpu(&mut self, max_subs: u32) -> Result<(), String> {
         let f = |v: &Vec3| [v.x as f32, v.y as f32, v.z as f32];
         let particles = kosm_mpm::Particles {
-            x: self.x.iter().zip(&self.j).map(|(x, j)| [x.x as f32, x.y as f32, x.z as f32, (*j - 1.0) as f32]).collect(),
-            v: self.v.iter().enumerate().map(|(i, v)| { let a = f(v); [a[0], a[1], a[2], i as f32] }).collect(),
-            c: self.c.iter().flat_map(|c| (0..3).map(move |k| [c[(0, k)] as f32, c[(1, k)] as f32, c[(2, k)] as f32, 0.0])).collect(),
+            x: self
+                .x
+                .iter()
+                .zip(&self.j)
+                .map(|(x, j)| [x.x as f32, x.y as f32, x.z as f32, (*j - 1.0) as f32])
+                .collect(),
+            v: self
+                .v
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let a = f(v);
+                    [a[0], a[1], a[2], i as f32]
+                })
+                .collect(),
+            c: self
+                .c
+                .iter()
+                .flat_map(|c| {
+                    (0..3).map(move |k| [c[(0, k)] as f32, c[(1, k)] as f32, c[(2, k)] as f32, 0.0])
+                })
+                .collect(),
         };
         let params = kosm_mpm::Params {
             h: self.h as f32,
             dt: self.dt as f32,
             // the GPU grid spans the whole pool; the block-sparse storage only
             // allocates where the particles are, so this costs a block table
-            origin: [(-POOL_X - 2.0 * self.h) as f32, (-POOL_Y - 2.0 * self.h) as f32, self.origin.z as f32],
-            n: [((2.0 * POOL_X + 4.0 * self.h) / self.h).ceil() as u32 + 1, ((2.0 * POOL_Y + 4.0 * self.h) / self.h).ceil() as u32 + 1, self.nz as u32],
+            origin: [
+                (-POOL_X - 2.0 * self.h) as f32,
+                (-POOL_Y - 2.0 * self.h) as f32,
+                self.origin.z as f32,
+            ],
+            n: [
+                ((2.0 * POOL_X + 4.0 * self.h) / self.h).ceil() as u32 + 1,
+                ((2.0 * POOL_Y + 4.0 * self.h) / self.h).ceil() as u32 + 1,
+                self.nz as u32,
+            ],
             mass: self.mass as f32,
             vol0: self.vol0 as f32,
             bulk: self.bulk as f32,
@@ -699,7 +832,11 @@ impl Water {
             centre: f(&body.centre),
             axis: f(&body.axis),
             vel: f(&body.vel),
-            semi: [body.semi[0] as f32, body.semi[1] as f32, body.semi[2] as f32],
+            semi: [
+                body.semi[0] as f32,
+                body.semi[1] as f32,
+                body.semi[2] as f32,
+            ],
         }
     }
 
@@ -752,7 +889,11 @@ impl Water {
             for j in 0..self.ny {
                 for i in 0..self.nx {
                     let (gi, gj, gk) = (i as i64 + off[0], j as i64 + off[1], k as i64 + off[2]);
-                    let m = if gi < 0 || gj < 0 || gk < 0 || gi >= gnx || gj >= gny || gk >= gnz { 0.0 } else { gm[((gk * gny + gj) * gnx + gi) as usize] as f64 };
+                    let m = if gi < 0 || gj < 0 || gk < 0 || gi >= gnx || gj >= gny || gk >= gnz {
+                        0.0
+                    } else {
+                        gm[((gk * gny + gj) * gnx + gi) as usize] as f64
+                    };
                     self.g_mass[(k * self.ny + j) * self.nx + i] = m;
                 }
             }
@@ -848,14 +989,20 @@ impl Water {
                 let x = -bx + (ix as f64 + 0.5) * cell;
                 let y = -by + (jy as f64 + 0.5) * cell;
                 // nearest grid column
-                let gi = (((x - self.origin.x) / self.h).round() as i64).clamp(0, self.nx as i64 - 1) as usize;
-                let gj = (((y - self.origin.y) / self.h).round() as i64).clamp(0, self.ny as i64 - 1) as usize;
+                let gi = (((x - self.origin.x) / self.h).round() as i64)
+                    .clamp(0, self.nx as i64 - 1) as usize;
+                let gj = (((y - self.origin.y) / self.h).round() as i64)
+                    .clamp(0, self.ny as i64 - 1) as usize;
                 let mut prev = 0.0;
                 for k in (0..self.nz).rev() {
                     let f = blurred[self.idx(gi, gj, k)];
                     if f >= 0.5 {
                         // interpolate between this node and the one above
-                        let t = if prev < 0.5 && k + 1 < self.nz { (0.5 - prev) / (f - prev).max(1e-9) } else { 0.0 };
+                        let t = if prev < 0.5 && k + 1 < self.nz {
+                            (0.5 - prev) / (f - prev).max(1e-9)
+                        } else {
+                            0.0
+                        };
                         z[jy * nx + ix] = self.node_pos(gi, gj, k).z + (1.0 - t) * self.h;
                         break;
                     }
@@ -865,7 +1012,13 @@ impl Water {
         }
         // a 3×3 smooth, four times: the solver cannot carry waves under
         // two cells, and what it has there is noise that lenses the caustic
-        let mut out = HeightGrid { origin: [-bx, -by], cell, nx, ny, z };
+        let mut out = HeightGrid {
+            origin: [-bx, -by],
+            cell,
+            nx,
+            ny,
+            z,
+        };
         for _ in 0..4 {
             let mut s = out.z.clone();
             for jy in 1..ny - 1 {
@@ -886,7 +1039,11 @@ impl Water {
             Some(r) if r.nx == nx && r.ny == ny => {
                 // only where the rest map recorded water (see surf_finish)
                 for (z, r) in out.z.iter_mut().zip(&r.z) {
-                    *z -= if *r > -BOX_DEPTH + 0.05 { *r } else { self.level_offset };
+                    *z -= if *r > -BOX_DEPTH + 0.05 {
+                        *r
+                    } else {
+                        self.level_offset
+                    };
                 }
             }
             _ => {
@@ -907,26 +1064,59 @@ impl Water {
     /// the device, a compaction kernel marks the particles the CPU still
     /// wants, so `gpu_candidates` can fetch a few thousand instead of six
     /// million.
-    pub fn surface_gpu(&mut self, cell: f64, above: f64, speed: f64, below: f64, up: f64) -> Option<HeightGrid> {
+    pub fn surface_gpu(
+        &mut self,
+        cell: f64,
+        above: f64,
+        speed: f64,
+        below: f64,
+        up: f64,
+    ) -> Option<HeightGrid> {
         let (h, off, cap) = (self.h, self.level_offset, cand_cap());
         let gpu = self.gpu.as_mut()?;
         let bx = box_half();
-        let z = gpu.surface(cell as f32, bx as f32, -BOX_DEPTH as f32, off as f32, above as f32, speed as f32, (below * h) as f32, up as f32, cap);
+        let z = gpu.surface(
+            cell as f32,
+            bx as f32,
+            -BOX_DEPTH as f32,
+            off as f32,
+            above as f32,
+            speed as f32,
+            (below * h) as f32,
+            up as f32,
+            cap,
+        );
         let nx = ((2.0 * bx) / cell) as usize;
         let ny = ((2.0 * bx) / cell) as usize;
-        Some(HeightGrid { origin: [-bx, -bx], cell, nx, ny, z: z.iter().map(|v| *v as f64).collect() })
+        Some(HeightGrid {
+            origin: [-bx, -bx],
+            cell,
+            nx,
+            ny,
+            z: z.iter().map(|v| *v as f64).collect(),
+        })
     }
 
     /// What the last `surface_gpu` picked out, as drops.
     pub fn gpu_candidates(&self) -> Vec<Droplet> {
-        let Some(gpu) = self.gpu.as_ref() else { return Vec::new() };
+        let Some(gpu) = self.gpu.as_ref() else {
+            return Vec::new();
+        };
         let c = gpu.candidates();
         if c.found > c.x.len() as u32 && std::env::var_os("KOSM_PROF").is_some() {
-            println!("pick   {} candidates found, {} kept (raise KOSM_CAND)", c.found, c.x.len());
+            println!(
+                "pick   {} candidates found, {} kept (raise KOSM_CAND)",
+                c.found,
+                c.x.len()
+            );
         }
         c.x.iter()
             .zip(&c.v)
-            .map(|(x, v)| Droplet { pos: Vec3::new(x[0] as f64, x[1] as f64, x[2] as f64), vel: Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64), crowd: x[3] as f64 })
+            .map(|(x, v)| Droplet {
+                pos: Vec3::new(x[0] as f64, x[1] as f64, x[2] as f64),
+                vel: Vec3::new(v[0] as f64, v[1] as f64, v[2] as f64),
+                crowd: x[3] as f64,
+            })
             .collect()
     }
 
@@ -938,7 +1128,13 @@ impl Water {
         }
         // one throwaway extraction to build the pass, then the map itself
         let _ = self.surface_gpu(0.02, 0.02, 0.6, 1.5, 0.6);
-        let Some(r) = self.rest.as_ref().map(|r| r.z.iter().map(|z| *z as f32).collect::<Vec<f32>>()) else { return };
+        let Some(r) = self
+            .rest
+            .as_ref()
+            .map(|r| r.z.iter().map(|z| *z as f32).collect::<Vec<f32>>())
+        else {
+            return;
+        };
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.set_rest(&r);
         }
@@ -949,8 +1145,19 @@ impl Water {
     /// band from `below` cells under it to `up` metres over it. On the GPU
     /// both come off the device already reduced; on the CPU it is the same
     /// filter over the mirrors, so the two paths pick the same set.
-    pub fn candidates(&mut self, cell: f64, above: f64, speed: f64, below: f64, up: f64) -> (HeightGrid, Vec<Droplet>) {
-        if self.gpu.is_some() && std::env::var("KOSM_GPU_SURFACE").map(|v| v != "0").unwrap_or(true) {
+    pub fn candidates(
+        &mut self,
+        cell: f64,
+        above: f64,
+        speed: f64,
+        below: f64,
+        up: f64,
+    ) -> (HeightGrid, Vec<Droplet>) {
+        if self.gpu.is_some()
+            && std::env::var("KOSM_GPU_SURFACE")
+                .map(|v| v != "0")
+                .unwrap_or(true)
+        {
             if let Some(g) = self.surface_gpu(cell, above, speed, below, up) {
                 let c = self.gpu_candidates();
                 return (g, c);
@@ -970,10 +1177,17 @@ impl Water {
                 if !drop && !foam {
                     return None;
                 }
-                let gi = (((p.x - self.origin.x) / h).round() as i64).clamp(0, self.nx as i64 - 1) as usize;
-                let gj = (((p.y - self.origin.y) / h).round() as i64).clamp(0, self.ny as i64 - 1) as usize;
-                let gk = (((p.z - self.origin.z) / h).round() as i64).clamp(0, self.nz as i64 - 1) as usize;
-                Some(Droplet { pos: *p, vel: *v, crowd: (self.g_mass[self.idx(gi, gj, gk)] / full).min(1.0) })
+                let gi = (((p.x - self.origin.x) / h).round() as i64).clamp(0, self.nx as i64 - 1)
+                    as usize;
+                let gj = (((p.y - self.origin.y) / h).round() as i64).clamp(0, self.ny as i64 - 1)
+                    as usize;
+                let gk = (((p.z - self.origin.z) / h).round() as i64).clamp(0, self.nz as i64 - 1)
+                    as usize;
+                Some(Droplet {
+                    pos: *p,
+                    vel: *v,
+                    crowd: (self.g_mass[self.idx(gi, gj, gk)] / full).min(1.0),
+                })
             })
             .collect();
         (g, c)
@@ -995,11 +1209,21 @@ impl Water {
                 if p.z <= s + above {
                     return None;
                 }
-                let gi = (((p.x - self.origin.x) / self.h).round() as i64).clamp(0, self.nx as i64 - 1) as usize;
-                let gj = (((p.y - self.origin.y) / self.h).round() as i64).clamp(0, self.ny as i64 - 1) as usize;
-                let gk = (((p.z - self.origin.z) / self.h).round() as i64).clamp(0, self.nz as i64 - 1) as usize;
+                let gi = (((p.x - self.origin.x) / self.h).round() as i64)
+                    .clamp(0, self.nx as i64 - 1) as usize;
+                let gj = (((p.y - self.origin.y) / self.h).round() as i64)
+                    .clamp(0, self.ny as i64 - 1) as usize;
+                let gk = (((p.z - self.origin.z) / self.h).round() as i64)
+                    .clamp(0, self.nz as i64 - 1) as usize;
                 let crowd = (self.g_mass[self.idx(gi, gj, gk)] / full).min(1.0);
-                Some((p.z - s, Droplet { pos: *p, vel: *v, crowd }))
+                Some((
+                    p.z - s,
+                    Droplet {
+                        pos: *p,
+                        vel: *v,
+                        crowd,
+                    },
+                ))
             })
             .collect();
         d.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1040,7 +1264,13 @@ impl HeightGrid {
 }
 
 fn weights(fx: Vec3) -> [[f64; 3]; 3] {
-    let w1 = |f: f64| [0.5 * (1.5 - f).powi(2), 0.75 - (f - 1.0).powi(2), 0.5 * (f - 0.5).powi(2)];
+    let w1 = |f: f64| {
+        [
+            0.5 * (1.5 - f).powi(2),
+            0.75 - (f - 1.0).powi(2),
+            0.5 * (f - 0.5).powi(2),
+        ]
+    };
     [w1(fx.x), w1(fx.y), w1(fx.z)]
 }
 
@@ -1049,7 +1279,17 @@ fn zero3() -> Mat3 {
 }
 
 fn outer(a: Vec3, b: Vec3) -> Mat3 {
-    Mat3::new(a.x * b.x, a.x * b.y, a.x * b.z, a.y * b.x, a.y * b.y, a.y * b.z, a.z * b.x, a.z * b.y, a.z * b.z)
+    Mat3::new(
+        a.x * b.x,
+        a.x * b.y,
+        a.x * b.z,
+        a.y * b.x,
+        a.y * b.y,
+        a.y * b.z,
+        a.z * b.x,
+        a.z * b.y,
+        a.z * b.z,
+    )
 }
 
 trait MapFloor {
