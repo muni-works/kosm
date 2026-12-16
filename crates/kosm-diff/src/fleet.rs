@@ -42,7 +42,10 @@ pub const SPACING_DEFAULT: f64 = 4.0;
 
 /// Item spacing; `KOSM_FLEET_SPACING` overrides (the f32 experiment).
 pub fn spacing() -> f64 {
-    std::env::var("KOSM_FLEET_SPACING").ok().and_then(|v| v.parse().ok()).unwrap_or(SPACING_DEFAULT)
+    std::env::var("KOSM_FLEET_SPACING")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(SPACING_DEFAULT)
 }
 
 /// Item `i` of `n`'s offset: a centred `c × c` grid in x–z, `c = ⌈√n⌉`.
@@ -75,6 +78,9 @@ pub struct Device {
     trace: Vec<(usize, irys_diff::gpu::GpuPrb)>,
     image: Option<irys_diff::gpu::GpuPrb>,
     interior: irys_diff::gpu::pose::GpuInterior,
+    /// The device-sampled edge term, keyed by batch size: the point-ray
+    /// wavefront (2 n B points) and one sampler per item.
+    edge: Option<(usize, irys_diff::gpu::GpuPrb, Vec<irys_diff::gpu::GpuEdges>)>,
     /// How many pair-trace wavefronts were built.
     pub builds: usize,
 }
@@ -151,11 +157,25 @@ fn kernels_for(cache: &mut Vec<(usize, Kernels)>, width: usize) -> &mut Kernels 
 impl Fleet {
     /// The sky-only eye of [`crate::eye`] (a speck far below, no floor), one
     /// box placement per (world, frame).
-    pub fn new(plant: Plant, half: [f64; 3], view: (Point3, Point3), size: (usize, usize), spp: usize, depth: usize, worlds: usize, frames: Vec<usize>, n_edge: usize) -> Self {
+    pub fn new(
+        plant: Plant,
+        half: [f64; 3],
+        view: (Point3, Point3),
+        size: (usize, usize),
+        spp: usize,
+        depth: usize,
+        worlds: usize,
+        frames: Vec<usize>,
+        n_edge: usize,
+    ) -> Self {
         let op = |m| Opaque::new(m, Surface::Diffuse, Analytic::from_prims(Vec::new()), &[]);
-        let blas = vec![op(prb::cuboid(0.01, 0.01, 0.01)), op(prb::cuboid(half[0], half[1], half[2]))];
+        let blas = vec![
+            op(prb::cuboid(0.01, 0.01, 0.01)),
+            op(prb::cuboid(half[0], half[1], half[2])),
+        ];
         let items = worlds * frames.len();
-        let mut placements = vec![Placement::new(0, Transform::translation(0.0, 0.0, -50.0)).tinted(1.0)];
+        let mut placements =
+            vec![Placement::new(0, Transform::translation(0.0, 0.0, -50.0)).tinted(1.0)];
         for i in 0..items {
             placements.push(Placement::new(1, shift(i, items)).tinted(0.7));
         }
@@ -163,7 +183,17 @@ impl Fleet {
         scene.nee = true;
         scene.depth = depth;
         let cam0 = scene.camera();
-        Fleet { plant, scene, worlds, frames, n_edge, cam0, edges: None, kernels: Vec::new(), backend: Backend::Cpu }
+        Fleet {
+            plant,
+            scene,
+            worlds,
+            frames,
+            n_edge,
+            cam0,
+            edges: None,
+            kernels: Vec::new(),
+            backend: Backend::Cpu,
+        }
     }
 
     pub fn items(&self) -> usize {
@@ -180,8 +210,16 @@ impl Fleet {
     #[cfg(feature = "gpu")]
     pub fn use_gpu(&mut self) -> Result<(), String> {
         let ctx = irys_diff::gpu::context().map_err(|e| format!("{e:?}"))?;
-        let interior = irys_diff::gpu::pose::GpuInterior::new(ctx, &self.scene, self.plant.model.nq);
-        self.backend = Backend::Gpu(Box::new(Device { ctx, trace: Vec::new(), image: None, interior, builds: 0 }));
+        let interior =
+            irys_diff::gpu::pose::GpuInterior::new(ctx, &self.scene, self.plant.model.nq);
+        self.backend = Backend::Gpu(Box::new(Device {
+            ctx,
+            trace: Vec::new(),
+            image: None,
+            interior,
+            edge: None,
+            builds: 0,
+        }));
         Ok(())
     }
 
@@ -230,9 +268,21 @@ impl Fleet {
             self.scene.set_camera(e, f, r, u, t);
             let sd = item_seed(seed, i);
             let l = match &mut self.backend {
-                Backend::Cpu => prb::forward(&self.scene, &THETA_LOOK, sd, kernels_for(&mut self.kernels, self.scene.graph_width())).0,
+                Backend::Cpu => {
+                    prb::forward(
+                        &self.scene,
+                        &THETA_LOOK,
+                        sd,
+                        kernels_for(&mut self.kernels, self.scene.graph_width()),
+                    )
+                    .0
+                }
                 #[cfg(feature = "gpu")]
-                Backend::Gpu(d) => irys_diff::gpu::widen(&d.image.as_mut().unwrap().forward(&self.scene, &THETA_LOOK, sd)),
+                Backend::Gpu(d) => irys_diff::gpu::widen(&d.image.as_mut().unwrap().forward(
+                    &self.scene,
+                    &THETA_LOOK,
+                    sd,
+                )),
             };
             out.push(prb::image(&self.scene, sd, &l));
         }
@@ -243,7 +293,13 @@ impl Fleet {
 
     /// `pose_vjp_batch`: `∂ℒ/∂q` per item, as (edge, interior), given
     /// `∂ℒ/∂I` per item.
-    pub fn pose_vjp(&mut self, qs: &[Vec<f64>], d_img: &[Vec<f64>], seed: u64, tm: &mut Timing) -> Vec<(Vec<f64>, Vec<f64>)> {
+    pub fn pose_vjp(
+        &mut self,
+        qs: &[Vec<f64>],
+        d_img: &[Vec<f64>],
+        seed: u64,
+        tm: &mut Timing,
+    ) -> Vec<(Vec<f64>, Vec<f64>)> {
         let b_n = qs.len();
         assert_eq!(d_img.len(), b_n);
         self.pose_all(qs);
@@ -254,11 +310,19 @@ impl Fleet {
         let rigs: Vec<Rig> = (0..b_n)
             .map(|i| {
                 let off = shift(i, b_n);
-                Rig { moving: vec![1 + i], place: Box::new(move |q: &[f64]| vec![off.then(&pose_of(m, q))]) }
+                Rig {
+                    moving: vec![1 + i],
+                    place: Box::new(move |q: &[f64]| vec![off.then(&pose_of(m, q))]),
+                }
             })
             .collect();
         let items: Vec<BatchItem> = (0..b_n)
-            .map(|i| BatchItem { rig: &rigs[i], phi: &qs[i], camera: self.cam(i), d_img: &d_img[i] })
+            .map(|i| BatchItem {
+                rig: &rigs[i],
+                phi: &qs[i],
+                camera: self.cam(i),
+                d_img: &d_img[i],
+            })
             .collect();
         let edges = self.edges.as_ref().unwrap();
         let n = self.n_edge;
@@ -286,11 +350,69 @@ impl Fleet {
                         let (e, f, r, u, t) = it.camera;
                         self.scene.set_camera(e, f, r, u, t);
                         let tan = Tangents::rig(&self.scene, it.rig, it.phi);
-                        interior::interior(&self.scene, &tan, &THETA_LOOK, item_seed(900 + seed, b), it.d_img)
+                        interior::interior(
+                            &self.scene,
+                            &tan,
+                            &THETA_LOOK,
+                            item_seed(900 + seed, b),
+                            it.d_img,
+                        )
                     })
                     .collect();
                 let (e, f, r, u, t) = self.cam0;
                 self.scene.set_camera(e, f, r, u, t);
+                tm.interior += t1.elapsed();
+                (ge, gi)
+            }
+            // Edge samples drawn on the device, one submit for the batch
+            // (irys `gpu::boundary_batch_device`); `KOSM_FLEET_HOST_EDGES=1`
+            // keeps the host-sampled path below, the reference.
+            #[cfg(feature = "gpu")]
+            Backend::Gpu(d) if !std::env::var("KOSM_FLEET_HOST_EDGES").is_ok_and(|v| v == "1") => {
+                if d.edge.as_ref().is_none_or(|e| e.0 != b_n) {
+                    let total = 2 * n * b_n;
+                    self.scene.set_points(Some(vec![[0.0; 2]; total]));
+                    self.scene
+                        .set_point_rays(Some(vec![([0.0; 3], [0.0, 1.0, 0.0]); total]));
+                    let gp = irys_diff::gpu::GpuPrb::new(d.ctx, &self.scene);
+                    let ges = rigs
+                        .iter()
+                        .map(|r| {
+                            irys_diff::gpu::GpuEdges::new(
+                                &gp,
+                                &self.scene,
+                                edges,
+                                &r.moving,
+                                n,
+                                m.nq,
+                                false,
+                            )
+                        })
+                        .collect();
+                    d.builds += 1;
+                    d.edge = Some((b_n, gp, ges));
+                }
+                let (_, gp, ges) = d.edge.as_mut().unwrap();
+                let ge = irys_diff::gpu::boundary_batch_device(
+                    gp,
+                    ges,
+                    &mut self.scene,
+                    &items,
+                    &THETA_LOOK,
+                    es,
+                );
+                // drop the point-ray frame: the frames and the CPU path render images
+                self.scene.set_points(None);
+                self.scene.set_point_rays(None);
+                tm.edge_trace += t0.elapsed();
+                let t1 = Instant::now();
+                let gi = irys_diff::gpu::pose::interior_batch(
+                    &mut d.interior,
+                    &mut self.scene,
+                    &items,
+                    &THETA_LOOK,
+                    900 + seed,
+                );
                 tm.interior += t1.elapsed();
                 (ge, gi)
             }
@@ -318,7 +440,13 @@ impl Fleet {
                 tm.edge_host += t0.elapsed() - tr;
                 tm.edge_trace += tr;
                 let t1 = Instant::now();
-                let gi = irys_diff::gpu::pose::interior_batch(&mut d.interior, &mut self.scene, &items, &THETA_LOOK, 900 + seed);
+                let gi = irys_diff::gpu::pose::interior_batch(
+                    &mut d.interior,
+                    &mut self.scene,
+                    &items,
+                    &THETA_LOOK,
+                    900 + seed,
+                );
                 tm.interior += t1.elapsed();
                 (ge, gi)
             }
@@ -328,14 +456,23 @@ impl Fleet {
 
     /// `dℒ/dθ` per world for `ℒ = Σ_{w,k} ⟨g_{w,k}, I_{w,k}⟩`; `g` per item.
     /// Also returns `∂ℒ/∂q` per item (edge + interior).
-    pub fn grad_linear(&mut self, thetas: &[Vec<f64>], g: &[Vec<f64>], seed: u64, tm: &mut Timing) -> Result<(Vec<Vec<f64>>, Vec<Vec<f64>>), String> {
+    pub fn grad_linear(
+        &mut self,
+        thetas: &[Vec<f64>],
+        g: &[Vec<f64>],
+        seed: u64,
+        tm: &mut Timing,
+    ) -> Result<(Vec<Vec<f64>>, Vec<Vec<f64>>), String> {
         let t0 = Instant::now();
         let qs = self.qs(thetas);
         tm.rollout += t0.elapsed();
         let pv = self.pose_vjp(&qs, g, seed, tm);
         let t0 = Instant::now();
         let kf = self.frames.len();
-        let gqs: Vec<Vec<f64>> = pv.into_iter().map(|(ge, gi)| ge.iter().zip(&gi).map(|(a, b)| a + b).collect()).collect();
+        let gqs: Vec<Vec<f64>> = pv
+            .into_iter()
+            .map(|(ge, gi)| ge.iter().zip(&gi).map(|(a, b)| a + b).collect())
+            .collect();
         // One adjoint per world: its K frames are one running cost.
         // `KOSM_FLEET_PER_FRAME=1` keeps the old K adjoints (the check).
         use rayon::prelude::*;
@@ -343,7 +480,9 @@ impl Fleet {
         let per: Vec<Result<Vec<f64>, String>> = (0..self.worlds)
             .into_par_iter()
             .map(|w| {
-                let fr: Vec<(usize, Vec<f64>)> = (0..kf).map(|k| (self.frames[k], gqs[w * kf + k].clone())).collect();
+                let fr: Vec<(usize, Vec<f64>)> = (0..kf)
+                    .map(|k| (self.frames[k], gqs[w * kf + k].clone()))
+                    .collect();
                 if per_frame {
                     let mut acc = vec![0.0; thetas[w].len()];
                     for (n, g) in &fr {

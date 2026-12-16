@@ -1555,7 +1555,7 @@ checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 [[package]]
 name = "irys-core"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+source = "git+https://github.com/ecto/irys?rev=92d0ea0#92d0ea0b2367bfe47b68fa74e692b688d0c17b93"
 dependencies = [
  "tang",
 ]
@@ -1563,7 +1563,7 @@ dependencies = [
 [[package]]
 name = "irys-diff"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+source = "git+https://github.com/ecto/irys?rev=92d0ea0#92d0ea0b2367bfe47b68fa74e692b688d0c17b93"
 dependencies = [
  "bytemuck",
  "gltf",
@@ -1584,7 +1584,7 @@ dependencies = [
 [[package]]
 name = "irys-gpu"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+source = "git+https://github.com/ecto/irys?rev=92d0ea0#92d0ea0b2367bfe47b68fa74e692b688d0c17b93"
 dependencies = [
  "bytemuck",
  "irys-core",
@@ -1600,7 +1600,7 @@ dependencies = [
 [[package]]
 name = "irys-light"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+source = "git+https://github.com/ecto/irys?rev=92d0ea0#92d0ea0b2367bfe47b68fa74e692b688d0c17b93"
 dependencies = [
  "irys-core",
  "rayon",
@@ -1610,7 +1610,7 @@ dependencies = [
 [[package]]
 name = "irys-prims"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+source = "git+https://github.com/ecto/irys?rev=92d0ea0#92d0ea0b2367bfe47b68fa74e692b688d0c17b93"
 dependencies = [
  "irys-core",
  "tang",
