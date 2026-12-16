@@ -622,7 +622,7 @@ The 3090 N = 64 run succeeded on this attempt: 60/64 within 0.05, median
 load ~29 for these runs, so its timings ran 2–3× slower than the earlier set
 across the board, and they are not comparable.
 
-**Reverse-mode adjoint by default** (muni-works/phyz#136, phyz `2c51c9a`). phyz-diff's
+**Reverse-mode adjoint by default** (muni-works/phyz#136, phyz `85a71cb`). phyz-diff's
 one-tape reverse mode replaces the central-difference lanes. Two gates had
 kept it opt-in:
 - a real derivative-dropping bug at zero-valued inertia parameters (fixed);
