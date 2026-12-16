@@ -336,7 +336,7 @@ No public API in phyz or irys was changed for this work.
 
 1. **phyz-diff: running-cost objective.** Add `Σ_t c_t(s_t)` with
    `∂c_t/∂s_t` injected into the adjoint at `t`. This turns K-frame losses
-   into one pass. **Done** on phyz branch `claude/running-cost` (cb52b7f):
+   into one pass. **Done** on phyz main (muni-works/phyz#134, 0ebb96d):
    `RunningCost` + `convex_adjoint_gradient_with`. It is FD-gated through
    contact and equals the sum of K single-frame adjoints to 1e-9. kosm takes
    it by `[patch.crates-io]` until a phyz 0.4.x publishes it (§7b).
