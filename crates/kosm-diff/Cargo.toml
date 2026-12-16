@@ -15,13 +15,26 @@ phyz-model.workspace = true
 phyz-rigid.workspace = true
 phyz-contact.workspace = true
 phyz-diff.workspace = true
-# irys at a pushed rev of main. Same tang rev (bfc8003) as this workspace, so
-# the graph keeps one `tang`.
-irys-diff  = { git = "https://github.com/ecto/irys", rev = "5e09686" }
-irys-core  = { git = "https://github.com/ecto/irys", rev = "5e09686" }
-irys-light = { git = "https://github.com/ecto/irys", rev = "5e09686" }
-irys-prims = { git = "https://github.com/ecto/irys", rev = "5e09686" }
+# irys at bd12167, the tip of irys branch `claude/gracious-cori-d313db`
+# (pushed; NOT on irys main as of 2026-12-15): it carries the batched device
+# edge term (vis::boundary_batch, b3a1b1f) and interior term
+# (gpu::pose::interior_batch, 61724f2). Move back to a main rev once merged.
+# irys-diff at bd12167 does not compile without `gpu` + `assets`
+# (look::train is ungated and needs look::sensor, gated on both): an irys-side
+# bug, so both are always on here and the device is reached only under kosm's
+# own `gpu` feature below.
+irys-diff  = { git = "https://github.com/ecto/irys", rev = "bd12167", features = ["gpu", "assets"] }
+irys-core  = { git = "https://github.com/ecto/irys", rev = "bd12167" }
+irys-light = { git = "https://github.com/ecto/irys", rev = "bd12167" }
+irys-prims = { git = "https://github.com/ecto/irys", rev = "bd12167" }
+irys-gpu   = { git = "https://github.com/ecto/irys", rev = "bd12167" }
 tang.workspace = true
+rayon = "1"
+
+[features]
+# The batched pose gradient's edge pair trace and interior term, and the
+# frames, on the device (irys-diff's wgpu tier). CPU stays the reference.
+gpu = []
 
 [dev-dependencies]
 image.workspace = true

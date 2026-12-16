@@ -320,7 +320,8 @@ of payoff for this API:
     `EdgeSamples::new`, so the next lever is device edge sampling (GpuEdges).
   - Replay over the batch for θ is untested.
 
-  Step 3, the device interior term, is not started and has no owner.
+  Step 3, the device interior term, is now done. irys-fast built it at
+  61724f2, and kosm-diff wires it in through `Fleet` (§7b).
   `pose_vjp_batch` in §5 maps onto `boundary_batch` plus a batched interior
   term.
 
@@ -335,7 +336,10 @@ No public API in phyz or irys was changed for this work.
 
 1. **phyz-diff: running-cost objective.** Add `Σ_t c_t(s_t)` with
    `∂c_t/∂s_t` injected into the adjoint at `t`. This turns K-frame losses
-   into one pass.
+   into one pass. **Done** on phyz main (muni-works/phyz#134, 0ebb96d):
+   `RunningCost` + `convex_adjoint_gradient_with`. It is FD-gated through
+   contact and equals the sum of K single-frame adjoints to 1e-9. kosm takes
+   it by `[patch.crates-io]` until a phyz 0.4.x publishes it (§7b).
 2. **phyz-diff: re-export `convex_rollout_objective_and_state`.** It is
    `pub` in `contact_adjoint.rs` but not exported from the root at 0.4.1.
    kosm-diff recovers the final `q` through the objective closure instead.
@@ -402,6 +406,11 @@ scan has been run.
 
 The light is the cost, and it scales with pixels × spp + edge samples.
 
+**Correction (§7b).** Most of the 0.37 s was not light. `Kernels::new`
+compiles C, and the spike built one per call. With the kernels cached, the
+same CPU gradient takes about 30 ms per frame, and phyz's adjoint is the
+largest part of it.
+
 **Slide: θ = (vx₀, μ), box yawed, flat on a floor. This failed.**
 - phyz is still exact: `d(x+z)_T/dθ` +0.3301343 vs FD +0.3301342, and
   −0.5844539 vs −0.5844538 (μ, sliding throughout).
@@ -433,6 +442,189 @@ agreement. It is the ballistic case, because the slide case does not fit
 yet.
 
 The K1 joint-angle trajectory was not attempted (§8).
+
+## 7b. The chain on the device: `kosm_diff::fleet`
+
+`cargo run --release -p kosm-diff --example fleet --features gpu -- check | fit N [gpu]`
+
+`Fleet` is §5's batched API on the spike's ballistic box: N worlds × K
+frames are one batch of items. Each item gets its own box placement, offset
+40 m in x, with its camera offset the same way.
+- `pose_vjp` = irys `vis::boundary_batch` (one pair trace for every item)
+  + `gpu::pose::interior_batch` (one dispatch).
+- Then one phyz adjoint per item.
+- `Backend::Cpu` is the reference. It uses the same estimator and the same
+  per-item seeds with `prb::forward` and `interior::interior`.
+- `Backend::Gpu` (feature `gpu`) uses `GpuPrb` and `GpuInterior`. Frames
+  are rendered on the device too.
+
+irys is pinned to `bd12167`, the tip of `claude/gracious-cori-d313db`. That
+is not irys main. At that rev, irys-diff does not compile without
+`gpu` + `assets` (`look::train` is ungated), so kosm-diff always turns on
+both and gates its own device code instead.
+
+**Pre-registered (written before any run, 2026-12-15).**
+1. *Agreement.* For the same seeds, GPU vs CPU `∂ℒ/∂q` per item agrees to
+   ≤ 1e-3, relative to the item's largest component (f32 vs f64, same
+   paths). Each backend agrees with whole-pipeline central differences on
+   `dℒ/dvx₀` at |z| < 3. `dℒ/dvz₀` is expected to keep §7's 3σ bias,
+   since nothing here touches it.
+2. *Single fit.* N = 1 from (0.7, 2.3) reaches within 0.02 of (1, 2) in
+   40 iterations on both backends.
+3. *Batch fit.* N = 64:
+   - truths are vx₀ ~ U[0.8, 1.2] and vz₀ ~ U[1.8, 2.2] (fixed xorshift
+     seed);
+   - each start is its truth + (−0.3, +0.3);
+   - 40 Adam iterations at lr 0.03, all 256 items in one batch per step.
+   Success means at least 58/64 worlds end within 0.05 of their truth, with
+   a median under 0.02.
+4. *Batch win.* GPU wall time per world-step (render + gradient) at N = 64
+   is ≥ 10× below the CPU's at N = 64, and below the GPU's own at N = 1.
+   The CPU at N = 64 is timed over 3 iterations, not run to convergence.
+   Predicted bottleneck after the move: host-side edge sampling
+   (`EdgeSamples::new`), which irys-fast measured at 90 % of
+   `boundary_batch`.
+
+**Results** (2026-12-15). M-series Mac (Metal) and mew's 3090 (Vulkan;
+the card is shared and had ~2 GB free). Release builds; kosm `1f866a7`.
+
+*1. Agreement: CPU and GPU agree. Against the pre-registered 1e-3 they pass
+on the 3090 and miss on Metal.*
+
+| | 3090 | Metal |
+|---|---|---|
+| worst `∂ℒ/∂q`, rel. to the item's max | 2.9e-6 | 2.3e-3 |
+| worst `dℒ/dθ` | 6.9e-7 | 1.4e-3 |
+| interior term alone | 3.4e-5 | 1.8e-5 |
+| edge term alone | 9.5e-7 | 3.1e-3 (0.07 of one seed's σ) |
+
+- Metal's misses come from the edge term: a few pair samples whose
+  visibility flips in f32 on one item.
+- **f32 and item offset.** The first layout (items in a line, 40 m apart)
+  is what failed. Device vs CPU worsens with distance from the origin:
+
+  | item offset | edge | interior |
+  |---|---|---|
+  | 0 m | 1e-7 | 4e-6 |
+  | 40 m | 3e-7 | 2e-5 |
+  | 80 m | 8e-4 | 2e-3 |
+  | 120 m | 2e-2 | — |
+  | 1.2 km | 0.39 (35σ) | — |
+
+  Items now sit on a centred 4 m grid in x–z. 256 items stay within 42 m,
+  and neighbours stay outside each camera's view. irys's own 40 m spacing
+  (§5) is unsafe for gradients past a few items.
+- Against whole-pipeline central differences, on both backends and both
+  machines:
+  - `dℒ/dvx₀`: −0.4609 ± 0.0066 vs CD −0.4740 ± 0.0156, z +0.77.
+  - `dℒ/dvz₀`: +0.9652 ± 0.0089 vs +1.0017 ± 0.0060, **z −3.40**. This is
+    §7's 3–4 % bias, unchanged, as predicted. It is still unexplained.
+
+*2. Single fit: met.* From (0.7, 2.3), both backends follow the same
+trajectory to (0.9950, 2.0074), |θ−θ*| = 0.0089, on both machines.
+
+*3. Batch fit (N = 64, Metal): one of two criteria missed.*
+- 61/64 worlds end within 0.05 (≥ 58 needed): met.
+- The median is 0.0261 (< 0.02 needed): **missed**. Only 18/64 are within
+  0.02.
+- The trajectories oscillate. At it 10 the median was already 0.023, and
+  at it 15 it was 0.10.
+
+Adam at lr 0.03 on a 4 spp L2 is noise-limited. A decaying rate or more spp
+is the obvious next try, and it was not tried here. On the 3090, N = 64 did
+not run: the interior kernel's `pose tangents` buffer came back invalid.
+That is probably an allocation failure on the shared card, but it is not
+proven. N = 16 did run there: 16/16 within 0.05, median 0.024.
+
+*4. Batch win: met against GPU N = 1, **missed** against the CPU.*
+Wall time per world-step (render + gradient):
+
+| | CPU | GPU | GPU/CPU |
+|---|---|---|---|
+| Mac, N = 1 | 121.6 ms | 111.5 ms | 1.09× |
+| Mac, N = 64 | 97.6 ms | **51.7 ms** | 1.9× |
+| 3090, N = 1 | 145.1 ms | 104.8 ms | 1.4× |
+| 3090, N = 16 | 101.7 ms | 52.1 ms | 2.0× |
+| 3090, N = 64 | 100.7 ms | did not run | — |
+
+The CPU at N = 64 and N = 16 is timed over 3 iterations.
+
+The light terms did get much faster. At N = 1 on the 3090:
+- edge trace 16.6 → 1.7 ms;
+- interior 13.1 → 0.5 ms.
+
+At N = 64 on the Mac: edge trace 1995 → 53 ms (38×), interior 927 → 66 ms
+(14×).
+
+But the light was never most of the step once the CPU stopped recompiling
+its kernels (§7 correction). The ≥ 10× target was set against a CPU number
+that included the compiler.
+
+*Where the time goes now* (GPU, Mac, N = 64, 3.31 s per step of 256 items):
+
+| part | ms | share |
+|---|---|---|
+| phyz adjoint | 1691 | 51 % |
+| render (one dispatch per item) | 734 | 22 % |
+| host edge sampling and packing | 573 | 17 % |
+| forward rollouts | 192 | 6 % |
+| interior term | 66 | 2 % |
+| edge pair trace | 53 | 2 % |
+
+- The prediction named host edge sampling as the bottleneck. It is the
+  third cost.
+- The first is the adjoint. Every (world, frame) item re-rolls from
+  t = 0 and back, which is 1000 steps per world for 4 frames. Running them
+  in parallel over cores (rayon) is already in.
+- The fix is §6 request 1 (a running-cost objective in phyz-diff), which
+  makes it one adjoint per world.
+
+Levers in order:
+1. one adjoint per world (phyz);
+2. batched render, one dispatch for all items (irys `render_cameras`);
+3. device edge sampling (irys-fast's `GpuEdges`).
+
+**One adjoint per world** (phyz `RunningCost`, kosm `Plant::vjp_frames`;
+`KOSM_FLEET_PER_FRAME=1` restores the old path).
+- The gradients are unchanged: −0.4609 / +0.9652 against the same CD, the
+  same z.
+- The fit trajectories are identical to the per-frame path.
+
+Mac, N = 64, per step:
+
+| | before | after |
+|---|---|---|
+| adjoint | 1691 ms | 525 ms (3.2×) |
+| GPU, per world-step | 51.7 ms | **28.1 ms** |
+| CPU, per world-step | 97.6 ms | 65.5 ms |
+
+- GPU/CPU at N = 64 is now 2.3×.
+- At N = 1 the adjoint's wall time does not move (62 ms). The four
+  per-frame adjoints already ran in parallel, so the wall time was the
+  400-step one either way. The saving is CPU work, and it shows once
+  worlds outnumber cores.
+
+Where the GPU step goes now (Mac, N = 64, 1.80 s):
+
+| part | ms | share |
+|---|---|---|
+| adjoint | 525 | 29 % |
+| render | 503 | 28 % |
+| host edge sampling | 504 | 28 % |
+| rollouts | 167 | 9 % |
+| light terms | 101 | 6 % |
+
+The adjoint is ~155 µs per step for one free body with no contact. That is
+phyz-diff's central-difference lanes, the next phyz-side lever.
+
+The 3090 N = 64 run succeeded on this attempt: 60/64 within 0.05, median
+0.026, the same pre-registered miss on the median as the Mac. mew was under
+load ~29 for these runs, so its timings ran 2–3× slower than the earlier set
+across the board, and they are not comparable.
+
+The per-item interior staging is O(B²): every item uploads every
+placement. That is harmless at 256 and would matter at thousands.
+
 
 ## 8. What blocks the full K1 case
 

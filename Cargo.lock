@@ -943,7 +943,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1249,6 +1249,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "gltf"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3ce1918195723ce6ac74e80542c5a96a40c2b26162c1957a5cd70799b8cacf7"
+dependencies = [
+ "byteorder",
+ "gltf-json",
+ "lazy_static",
+ "serde_json",
+]
+
+[[package]]
+name = "gltf-derive"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14070e711538afba5d6c807edb74bcb84e5dbb9211a3bf5dea0dfab5b24f4c51"
+dependencies = [
+ "inflections",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "gltf-json"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6176f9d60a7eab0a877e8e96548605dedbde9190a7ae1e80bbcc1c9af03ab14"
+dependencies = [
+ "gltf-derive",
+ "serde",
+ "serde_derive",
+ "serde_json",
+]
+
+[[package]]
 name = "glutin"
 version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1496,6 +1532,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1509,9 +1547,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inflections"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
+
+[[package]]
 name = "irys-core"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
 dependencies = [
  "tang",
 ]
@@ -1519,22 +1563,44 @@ dependencies = [
 [[package]]
 name = "irys-diff"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
 dependencies = [
+ "bytemuck",
+ "gltf",
+ "image",
  "irys-core",
+ "irys-gpu",
  "irys-light",
  "irys-prims",
  "libloading",
+ "pollster 0.4.0",
  "rayon",
+ "serde_json",
  "tang",
  "tang-compile 0.1.2",
  "tang-expr 0.2.1",
 ]
 
 [[package]]
+name = "irys-gpu"
+version = "0.1.1"
+source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
+dependencies = [
+ "bytemuck",
+ "irys-core",
+ "irys-light",
+ "js-sys",
+ "pollster 0.4.0",
+ "tang",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wgpu 30.0.1",
+]
+
+[[package]]
 name = "irys-light"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
 dependencies = [
  "irys-core",
  "rayon",
@@ -1544,7 +1610,7 @@ dependencies = [
 [[package]]
 name = "irys-prims"
 version = "0.1.1"
-source = "git+https://github.com/ecto/irys?rev=5e09686#5e09686360bf58749c9af689215da11f2d0d0e22"
+source = "git+https://github.com/ecto/irys?rev=bd12167#bd1216735d1d09f11bbd87ae3a670709fdeade15"
 dependencies = [
  "irys-core",
  "tang",
@@ -1783,6 +1849,7 @@ dependencies = [
  "image",
  "irys-core",
  "irys-diff",
+ "irys-gpu",
  "irys-light",
  "irys-prims",
  "phyz-contact",
@@ -1790,6 +1857,7 @@ dependencies = [
  "phyz-math",
  "phyz-model",
  "phyz-rigid",
+ "rayon",
  "tang",
 ]
 
@@ -2719,9 +2787,8 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phyz"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084bc3c9ad24e6f731e153206069424a14e27c8d7be521072ee4dfa063595aa4"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-collision",
  "phyz-contact",
@@ -2733,9 +2800,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-camera"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83bcb0fc5c77f4bb12fab1a56371f203850d47dd3f5a1d7592d3a6d562088319"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "bytemuck",
  "phyz-collision",
@@ -2749,9 +2815,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-collision"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d8ee31b663af8bc1a0713297b0ddcd8d7745e2b1aaf48a592358c3592ad8390"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-math",
  "phyz-model",
@@ -2759,9 +2824,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-contact"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5863e72c9890c72b8d455b9a407ce10aafdea1b1be3cb2ab04c013f9543ca161"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-collision",
  "phyz-math",
@@ -2771,9 +2835,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-diff"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f74332964e33a956b558ea02cb18867822afaf9e291670a39f1c9fad3b532c4"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-collision",
  "phyz-contact",
@@ -2781,15 +2844,14 @@ dependencies = [
  "phyz-model",
  "phyz-rigid",
  "tang",
- "tang-expr 0.1.1",
+ "tang-expr 0.2.1",
  "tang-la",
 ]
 
 [[package]]
 name = "phyz-math"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "036722c4578f2fcd2f93ac68140c16b074d89153def8f4fde69002903b4ccd96"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "libm",
  "tang",
@@ -2798,9 +2860,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-model"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4586b8307a1aa6015be25c66d6df39fe25a48618dafdca1b02ccf0396325e19f"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-math",
 ]
@@ -2816,9 +2877,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-rigid"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4226826e63bc20ff52e93380242d02dfa2e652e8ddc46e0e6d9f83f9a71eb0b8"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-math",
  "phyz-model",
@@ -2826,9 +2886,8 @@ dependencies = [
 
 [[package]]
 name = "phyz-world"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0aeea0eb70df66dea5c6125ed0995db6ebda112b2ca7802cd78b06af9297b36e"
+version = "0.4.1"
+source = "git+https://github.com/ecto/phyz?rev=0ebb96d#0ebb96d695b2871335411216eb09a6892ed27ca0"
 dependencies = [
  "phyz-collision",
  "phyz-math",
@@ -3265,7 +3324,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5347,7 +5406,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
