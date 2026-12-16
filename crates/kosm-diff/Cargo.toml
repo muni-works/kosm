@@ -15,19 +15,20 @@ phyz-model.workspace = true
 phyz-rigid.workspace = true
 phyz-contact.workspace = true
 phyz-diff.workspace = true
-# irys at bd12167, the tip of irys branch `claude/gracious-cori-d313db`
+# irys at 92d0ea0, the tip of irys branch `claude/gracious-cori-d313db`
 # (pushed; NOT on irys main as of 2026-12-15): it carries the batched device
 # edge term (vis::boundary_batch, b3a1b1f) and interior term
-# (gpu::pose::interior_batch, 61724f2). Move back to a main rev once merged.
-# irys-diff at bd12167 does not compile without `gpu` + `assets`
+# (gpu::pose::interior_batch, 61724f2) and the device-sampled edge term
+# (gpu::boundary_batch_device, 9df2732). Move back to a main rev once merged.
+# irys-diff at 92d0ea0 does not compile without `gpu` + `assets`
 # (look::train is ungated and needs look::sensor, gated on both): an irys-side
 # bug, so both are always on here and the device is reached only under kosm's
 # own `gpu` feature below.
-irys-diff  = { git = "https://github.com/ecto/irys", rev = "bd12167", features = ["gpu", "assets"] }
-irys-core  = { git = "https://github.com/ecto/irys", rev = "bd12167" }
-irys-light = { git = "https://github.com/ecto/irys", rev = "bd12167" }
-irys-prims = { git = "https://github.com/ecto/irys", rev = "bd12167" }
-irys-gpu   = { git = "https://github.com/ecto/irys", rev = "bd12167" }
+irys-diff  = { git = "https://github.com/ecto/irys", rev = "92d0ea0", features = ["gpu", "assets"] }
+irys-core  = { git = "https://github.com/ecto/irys", rev = "92d0ea0" }
+irys-light = { git = "https://github.com/ecto/irys", rev = "92d0ea0" }
+irys-prims = { git = "https://github.com/ecto/irys", rev = "92d0ea0" }
+irys-gpu   = { git = "https://github.com/ecto/irys", rev = "92d0ea0" }
 tang.workspace = true
 rayon = "1"
 
