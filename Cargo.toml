@@ -77,19 +77,20 @@ phyz-qft     = { git = "https://github.com/ecto/phyz", rev = "4c543be", default-
 # satisfies the requirement it replaces — it did not at 0.1.x; see commit
 # b8e9cb2. `cargo publish` drops it from the packaged manifest.
 [patch.crates-io]
-# phyz main at 0ebb96d (muni-works/phyz#134 merged; not on crates.io yet): phyz-diff's `RunningCost` / `convex_adjoint_gradient_with`, which
+# phyz at 85a71cb (muni-works/phyz#136 merged: reverse-mode adjoint by default, on top of
+# #134's RunningCost; not on crates.io yet): phyz-diff's `RunningCost` / `convex_adjoint_gradient_with`, which
 # kosm-diff uses for one adjoint per world (formal.md §6 request 1). Every
 # phyz crate moves together so the graph keeps one `Model`. Drop once a
 # phyz 0.4.x with RunningCost publishes.
-phyz           = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-camera    = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-collision = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-contact   = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-diff      = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-math      = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-model     = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-rigid     = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
-phyz-world     = { git = "https://github.com/ecto/phyz", rev = "0ebb96d" }
+phyz           = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-camera    = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-collision = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-contact   = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-diff      = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-math      = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-model     = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-rigid     = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
+phyz-world     = { git = "https://github.com/ecto/phyz", rev = "85a71cb" }
 kosm-render = { path = "crates/kosm-render" }
 # tang main at the rev tang-compile is pinned to (see `tang-compile` above). Drop
 # these once tang-compile publishes and tang's crates.io versions catch up.

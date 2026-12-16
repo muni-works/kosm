@@ -622,6 +622,34 @@ The 3090 N = 64 run succeeded on this attempt: 60/64 within 0.05, median
 load ~29 for these runs, so its timings ran 2–3× slower than the earlier set
 across the board, and they are not comparable.
 
+**Reverse-mode adjoint by default** (muni-works/phyz#136, phyz `85a71cb`). phyz-diff's
+one-tape reverse mode replaces the central-difference lanes. Two gates had
+kept it opt-in:
+- a real derivative-dropping bug at zero-valued inertia parameters (fixed);
+- a gate seated on a contact kink (re-seated).
+
+It is 8.5× the lanes on a free box.
+
+Through the fleet (Mac):
+- Fits are unchanged to 4 digits.
+- Adjoint: 525 → **64 ms** at N = 64, 62 → 9 ms at N = 1.
+- GPU per world-step at N = 64: 28.1 → **21.4 ms**. The CPU is 57.4 ms, so
+  GPU/CPU is 2.7×.
+- GPU fit at N = 1: 91.5 → 31.7 ms per iteration.
+
+Where the GPU step goes now (N = 64, 1.37 s):
+
+| part | ms | share |
+|---|---|---|
+| host edge sampling | 527 | 38 % |
+| render | 510 | 37 % |
+| rollouts | 166 | 12 % |
+| adjoint | 64 | 5 % |
+| light terms | 103 | 8 % |
+
+The next levers are irys's: device edge sampling (`GpuEdges`) and one
+batched render dispatch.
+
 The per-item interior staging is O(B²): every item uploads every
 placement. That is harmless at 256 and would matter at thousands.
 
