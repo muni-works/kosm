@@ -188,3 +188,63 @@ fn moving_the_geometry_reuses_the_resident_buffers() {
 
     assert_ne!(first, second, "moving the sphere changed nothing on screen");
 }
+
+/// A partial write is the same picture as rewriting the whole scene, and a
+/// write that does not fit is refused without touching anything.
+#[test]
+#[ignore = "requires GPU"]
+fn a_partial_geometry_write_matches_a_full_update() {
+    let Some(ctx) = ctx_or_skip("a_partial_geometry_write_matches_a_full_update") else {
+        return;
+    };
+    let (w, h) = (48u32, 48u32);
+    let mut fx = Fixture::new();
+    let pipeline = RayTracePipeline::new(ctx, &AnalyticGeometry::module()).expect("pipeline");
+    let cam = camera(w, h);
+    let mut partial = pipeline.resident_scene(ctx, fx.scene(), w, h);
+    let mut full = pipeline.resident_scene(ctx, fx.scene(), w, h);
+    let render = |res: &mut _| {
+        pollster::block_on(pipeline.render_resident(ctx, res, &cam, GpuRenderState::new(1)))
+            .expect("render")
+    };
+    let before = render(&mut partial);
+
+    // Move the sphere (prim 0). The full path re-uploads everything; the
+    // partial path writes that one record.
+    let moved = AnalyticPrim::sphere([1.5, 0.0, 1.0], 1.0, 0);
+    fx.geometry.prims[0] = moved;
+    full.update_scene(ctx, fx.scene());
+    full.reset_accumulation(ctx);
+    partial
+        .write_geometry(ctx, 0, 0, bytemuck::bytes_of(&moved))
+        .expect("in-range write");
+    partial.reset_accumulation(ctx);
+
+    let got = render(&mut partial);
+    assert_ne!(before, got, "the partial write changed nothing on screen");
+    assert_eq!(
+        got,
+        render(&mut full),
+        "partial write and full update disagree"
+    );
+
+    // Refused: past the end, a slab that does not exist, a ragged offset.
+    let rec = std::mem::size_of::<AnalyticPrim>() as u64;
+    assert!(
+        partial
+            .write_geometry(ctx, 0, 2 * rec, bytemuck::bytes_of(&moved))
+            .is_err()
+    );
+    assert!(
+        partial
+            .write_geometry(ctx, 7, 0, bytemuck::bytes_of(&moved))
+            .is_err()
+    );
+    assert!(partial.write_geometry(ctx, 0, 2, &[0u8; 4]).is_err());
+    partial.reset_accumulation(ctx);
+    assert_eq!(
+        got,
+        render(&mut partial),
+        "a refused write still wrote something"
+    );
+}
