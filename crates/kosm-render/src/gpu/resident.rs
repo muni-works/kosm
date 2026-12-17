@@ -785,6 +785,16 @@ impl ResidentScene {
         self.history.as_mut()
     }
 
+    /// The primary hits of the last pass traced at `frame_index` 1 (or as a
+    /// raw sample, or with [`crate::gpu::FLAG_WRITE_HITS`]), for a host's
+    /// own temporal reprojection: plane 0 of the
+    /// first buffer is each pixel's `(world normal, t)` (`t` is `MAX_T` on a
+    /// miss), and the second the geometry module's hit index per pixel
+    /// (`0xFFFFFFFF` on a miss). Both row-major over the scene's size.
+    pub fn primary_hit_buffers(&self) -> (&wgpu::Buffer, &wgpu::Buffer) {
+        (&self.targets.depth_normal, &self.targets.feature_id)
+    }
+
     /// The buffers a raw-sample pass wrote: this pass's own linear sample
     /// (three planes: summed, diffuse, specular), and the depth/normal buffer
     /// whose planes 1, 2, 4 and 5 are the guides.

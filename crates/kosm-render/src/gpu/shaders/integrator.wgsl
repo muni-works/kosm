@@ -332,6 +332,9 @@ const FLAG_TONE_AGX: u32 = 64u;
 // coverage, tone mapped from the pixel's mean colour where it is covered, so
 // a client can lay it over any page colour without a dark halo.
 const FLAG_STRAIGHT_ALPHA: u32 = 128u;
+// Write the primary hits (depth/normal plane 0 and the feature id) on every
+// pass, not only the first: for a host reprojecting its own history.
+const FLAG_WRITE_HITS: u32 = 256u;
 
 fn shadow_catcher() -> bool {
     return (render_state.raw_sample & FLAG_SHADOW_CATCHER) != 0u;
@@ -2702,7 +2705,8 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
     // coherent neighbours on frame 2+ (same condition as depth_normal_buffer).
     // A raw-sample pass rewrites it every time: it is one independent sample,
     // not a step of an average, so nothing about the previous pass carries.
-    if render_state.frame_index <= 1u || raw_sample_mode() {
+    if render_state.frame_index <= 1u || raw_sample_mode()
+        || (render_state.raw_sample & FLAG_WRITE_HITS) != 0u {
         depth_normal_buffer[pixel_index_i32(pixel_coord)] = depth_normal;
         feature_id_buffer[pixel_index_i32(pixel_coord)] = hit.face_idx;
     }

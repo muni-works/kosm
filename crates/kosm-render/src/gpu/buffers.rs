@@ -675,6 +675,14 @@ pub const FLAG_TONE_AGX: u32 = 1 << 6;
 /// already holds a black background darkens every silhouette.
 pub const FLAG_STRAIGHT_ALPHA: u32 = 1 << 7;
 
+/// Bit in [`GpuRenderState::_pad3`]: write the primary hits (see
+/// [`crate::gpu::ResidentScene::primary_hit_buffers`]) on every pass, not
+/// only at `frame_index` 1. For a host that reprojects its own history while
+/// still letting passes accumulate and filter. Later passes' edge filter then
+/// reads this pass's geometry rather than the first one's, which is the right
+/// geometry while things move. Set it with [`GpuRenderState::set_write_hits`].
+pub const FLAG_WRITE_HITS: u32 = 1 << 8;
+
 /// Where the budget round index sits in `GpuRenderState`'s flag word.
 const BUDGET_ROUND_SHIFT: u32 = 8;
 
@@ -993,6 +1001,15 @@ impl GpuRenderState {
         self.env_zenith = keep(g.zenith, self.env_zenith[3]);
         self.env_horizon = keep(g.horizon, self.env_horizon[3]);
         self.env_ground = keep(g.ground, self.env_ground[3]);
+    }
+
+    /// Write the primary hits on every pass: see [`FLAG_WRITE_HITS`].
+    pub fn set_write_hits(&mut self, on: bool) {
+        if on {
+            self._pad3[0] |= FLAG_WRITE_HITS;
+        } else {
+            self._pad3[0] &= !FLAG_WRITE_HITS;
+        }
     }
 
     /// The studio finish a Cycles product shader adds to tessellated CAD:
