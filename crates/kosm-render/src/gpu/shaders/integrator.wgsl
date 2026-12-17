@@ -332,15 +332,121 @@ const FLAG_TONE_AGX: u32 = 64u;
 // coverage, tone mapped from the pixel's mean colour where it is covered, so
 // a client can lay it over any page colour without a dark halo.
 const FLAG_STRAIGHT_ALPHA: u32 = 128u;
+// Write the primary hits (depth/normal plane 0 and the feature id) on every
+// pass, not only the first: for a host reprojecting its own history.
+const FLAG_WRITE_HITS: u32 = 256u;
+// Bits 16..23: the outlier cap's k (GpuRenderState::set_outlier_cap); 0 = off.
+fn outlier_cap_k() -> f32 {
+    return f32((render_state.raw_sample >> 16u) & 0xffu);
+}
 
 fn shadow_catcher() -> bool {
     return (render_state.raw_sample & FLAG_SHADOW_CATCHER) != 0u;
 }
 
-// Whether the implicit ground takes part in anything past the camera ray.
-fn ground_in_paths() -> bool {
-    return render_state.ground_enabled != 0u && !shadow_catcher();
+// ─── CAD-edge bevel and roughness grain ───────────────────────────────────
+//
+// What a Cycles studio shader adds to a tessellated CAD part (Blender's
+// Bevel node and a Noise texture on roughness): sharp edges catch a sliver of
+// light as if rounded to a small radius, and big faces lose the CG-perfect
+// uniformity of their highlight. Both are off unless set (see
+// `GpuRenderState::set_studio_finish`); the parameters ride the unused `.w`
+// lanes of the gradient environment.
+
+fn bevel_radius() -> f32 {
+    return render_state.env_zenith.w;
 }
+
+// Rays per camera hit. Each pass draws fresh ones, so accumulation averages
+// many more.
+const BEVEL_SAMPLES: u32 = 4u;
+
+// The shading normal at `p` rounded over a ball of radius `r`, the way the
+// Bevel node does it: probe the surface within `r` along three axes (the
+// normal half the time, each tangent a quarter), weight each hit by the
+// inverse of the density all three strategies had of finding it, and
+// average the normals found. Away from an edge every probe lands on the
+// face itself and the normal comes back unchanged.
+fn bevel_normal(p: vec3<f32>, n: vec3<f32>, r: f32, pixel: vec2<u32>) -> vec3<f32> {
+    let f = onb(n);
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < BEVEL_SAMPLES; i = i + 1u) {
+        let u = rand_uniform2(pixel, 701u + i * 13u);
+        let pick = rand_uniform(pixel, 733u + i * 13u);
+        var a = f[2];
+        var d1 = f[0];
+        var d2 = f[1];
+        if pick >= 0.75 {
+            a = f[0];
+            d1 = f[1];
+            d2 = f[2];
+        } else if pick >= 0.5 {
+            a = f[1];
+            d1 = f[2];
+            d2 = f[0];
+        }
+        let rad = r * sqrt(u.x);
+        let phi = 2.0 * PI * u.y;
+        let o = p + d1 * (rad * cos(phi)) + d2 * (rad * sin(phi)) + a * r;
+        let h = trace_scene(o, -a);
+        if h.face_idx == FACE_IDX_MISS || h.t > 2.0 * r {
+            continue;
+        }
+        let hn = hit_normal(h);
+        let dens = 0.5 * abs(dot(hn, f[2])) + 0.25 * abs(dot(hn, f[0])) + 0.25 * abs(dot(hn, f[1]));
+        if dens > 1e-4 {
+            sum += hn / dens;
+        }
+    }
+    if dot(sum, sum) < 1e-12 {
+        return n;
+    }
+    let b = normalize(sum);
+    // Never tilt past the horizon of the true surface.
+    return select(n, b, dot(b, n) > 0.05);
+}
+
+fn grain_hash(c: vec3<i32>) -> f32 {
+    let h = hash_u32(bitcast<u32>(c.x) ^ hash_u32(bitcast<u32>(c.y) ^ hash_u32(bitcast<u32>(c.z) + 0x9e3779b9u)));
+    return f32(h) * (1.0 / 4294967296.0);
+}
+
+fn grain_value(q: vec3<f32>) -> f32 {
+    let c = vec3<i32>(floor(q));
+    let t = fract(q);
+    let s = t * t * (3.0 - 2.0 * t);
+    let x00 = mix(grain_hash(c), grain_hash(c + vec3<i32>(1, 0, 0)), s.x);
+    let x10 = mix(grain_hash(c + vec3<i32>(0, 1, 0)), grain_hash(c + vec3<i32>(1, 1, 0)), s.x);
+    let x01 = mix(grain_hash(c + vec3<i32>(0, 0, 1)), grain_hash(c + vec3<i32>(1, 0, 1)), s.x);
+    let x11 = mix(grain_hash(c + vec3<i32>(0, 1, 1)), grain_hash(c + vec3<i32>(1, 1, 1)), s.x);
+    return mix(mix(x00, x10, s.y), mix(x01, x11, s.y), s.z);
+}
+
+// Roughness at `p`, moved by up to `env_horizon.w` either way by two octaves
+// of value noise with cells `env_ground.w` across.
+fn grain_roughness(p: vec3<f32>, rough: f32) -> f32 {
+    let amp = render_state.env_horizon.w;
+    let cell = render_state.env_ground.w;
+    if amp <= 0.0 || cell <= 0.0 {
+        return rough;
+    }
+    let q = p / cell;
+    let v = (2.0 * grain_value(q) + grain_value(q * 2.03 + 17.0)) / 3.0;
+    return clamp(rough + amp * (2.0 * v - 1.0), 0.0, 1.0);
+}
+
+// Whether the implicit ground takes part in anything past the camera ray.
+// A shadow catcher does: the camera sees only its shadow, but the product
+// still sees a floor, which shadows it and bounces the lights back up into
+// it (as a Cycles shadow catcher does).
+fn ground_in_paths() -> bool {
+    return render_state.ground_enabled != 0u;
+}
+
+// How far out the catcher's floor reaches for everything but the camera ray,
+// in multiples of its shadow-fade outer radius: a plane eight product
+// diagonals across, as the Blender studio builds it (r1 = 0.6 diagonal).
+const CATCHER_FLOOR_REACH: f32 = 6.667;
 
 fn blue_noise_mode() -> bool {
     return (render_state.raw_sample & FLAG_BLUE_NOISE) != 0u;
@@ -592,7 +698,11 @@ fn intersect_ground(origin: vec3<f32>, dir: vec3<f32>) -> GroundHit {
         r1 = bitcast<f32>(render_state._pad_bg.y);
     }
     let fade = 1.0 - smoothstep(r0, r1, horizontal_from_origin);
-    if fade <= 0.0 {
+    // The catcher's floor outlives its visible shadow: past the fade it is
+    // still there to bounce from, out to its own edge. The camera ray sees a
+    // zero fade there, which `shade` turns into no shadow at all.
+    let reach = select(0.0, r1 * CATCHER_FLOOR_REACH, shadow_catcher());
+    if fade <= 0.0 && horizontal_from_origin > reach {
         return hit;
     }
 
@@ -956,6 +1066,12 @@ fn ground_material() -> GpuMaterial {
     m.color = vec4<f32>(0.55, 0.55, 0.56, 1.0);
     m.metallic = 0.0;
     m.roughness = 0.6;
+    if shadow_catcher() {
+        // The Blender studio's catcher floor is a default Principled BSDF:
+        // 0.8 grey, roughness 0.5. Its bounce is part of the look.
+        m.color = vec4<f32>(0.8, 0.8, 0.8, 1.0);
+        m.roughness = 0.5;
+    }
     m.clearcoat = 0.0;
     m.clearcoat_roughness = 0.1;
     m.ior = 1.5;
@@ -1997,6 +2113,7 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
         } else {
             surf.normal = hit_normal(hit);
             surf.material = materials[hit_material_index(hit)];
+            surf.material.roughness = grain_roughness(surf.point, surf.material.roughness);
             dpdu = hit_tangent(hit);
         }
 
@@ -2009,6 +2126,13 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
         var n = surf.normal;
         if dot(n, wo_world) < 0.0 {
             n = -n;
+        }
+        // Rounded CAD edges, where the camera sees them.
+        if depth == 0u && bevel_radius() > 0.0 && hit.face_idx != FACE_IDX_GROUND {
+            let bn = bevel_normal(surf.point, n, bevel_radius(), pixel);
+            if dot(bn, wo_world) > 0.0 {
+                n = bn;
+            }
         }
         // A dispersive material turns the path monochromatic, once.
         if lambda_nm <= 0.0 && mat_is_dispersive(surf.material) {
@@ -2585,7 +2709,8 @@ fn write_guides(pixel: vec2<u32>, hit: RayHit, dir: vec3<f32>) {
     // coherent neighbours on frame 2+ (same condition as depth_normal_buffer).
     // A raw-sample pass rewrites it every time: it is one independent sample,
     // not a step of an average, so nothing about the previous pass carries.
-    if render_state.frame_index <= 1u || raw_sample_mode() {
+    if render_state.frame_index <= 1u || raw_sample_mode()
+        || (render_state.raw_sample & FLAG_WRITE_HITS) != 0u {
         depth_normal_buffer[pixel_index_i32(pixel_coord)] = depth_normal;
         feature_id_buffer[pixel_index_i32(pixel_coord)] = hit.face_idx;
     }
@@ -2723,7 +2848,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         // Blend with previous samples using running average
         let prev = accum_buffer[pixel_index_i32(pixel_coord)];
         let weight = 1.0 / f32(render_state.frame_index);
-        accumulated = mix(prev, new_color, weight);
+        var sample = new_color;
+        // The outlier cap: a sample far brighter than the pixel's average so
+        // far is a speck in waiting; scale it down to k times the average.
+        // The floor keeps a dark pixel's ordinary noise uncapped.
+        let k = outlier_cap_k();
+        if k > 0.0 && render_state.frame_index >= 4u {
+            let w = vec3<f32>(0.2126, 0.7152, 0.0722);
+            let cap = max(k * dot(prev.rgb, w), 0.05 * k);
+            let l = dot(sample.rgb, w);
+            if l > cap {
+                sample = vec4<f32>(sample.rgb * (cap / l), sample.a);
+            }
+        }
+        accumulated = mix(prev, sample, weight);
     }
 
     // Spatial denoise — bilateral filter that smooths within similar
