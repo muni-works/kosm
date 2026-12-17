@@ -494,7 +494,9 @@ pub struct GpuRenderState {
     /// field name stays for source compatibility.
     pub _pad3: [u32; 1],
     /// Radiance straight up under the analytic gradient environment, in
-    /// `.rgb`; `.w` is unused.
+    /// `.rgb`. The `.w` lanes of this and the next two carry the studio
+    /// finish instead (bevel radius, grain amplitude, grain cell): see
+    /// [`GpuRenderState::set_studio_finish`].
     ///
     /// These three mirror [`crate::pathtrace::GradientEnv`]'s fields, and used
     /// to be compiled into the shader instead. A CPU scene lit by any gradient
@@ -986,9 +988,23 @@ impl GpuRenderState {
     pub fn set_gradient_env(&mut self, g: &crate::pathtrace::GradientEnv) {
         self.env_mode = 0;
         self.env_intensity = g.intensity;
-        self.env_zenith = rgba(g.zenith);
-        self.env_horizon = rgba(g.horizon);
-        self.env_ground = rgba(g.ground);
+        // `.w` carries the studio finish (see `set_studio_finish`), not sky.
+        let keep = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+        self.env_zenith = keep(g.zenith, self.env_zenith[3]);
+        self.env_horizon = keep(g.horizon, self.env_horizon[3]);
+        self.env_ground = keep(g.ground, self.env_ground[3]);
+    }
+
+    /// The studio finish a Cycles product shader adds to tessellated CAD:
+    /// sharp edges shaded as if rounded to `bevel_radius` (world units; the
+    /// camera's hits only, a few probe rays each), and roughness moved up to
+    /// `grain_amplitude` either way by value noise with cells `grain_cell`
+    /// across. Zeros turn each off, which is the default. Carried in the
+    /// gradient environment's unused `.w` lanes, so the layout is unchanged.
+    pub fn set_studio_finish(&mut self, bevel_radius: f32, grain_amplitude: f32, grain_cell: f32) {
+        self.env_zenith[3] = bevel_radius.max(0.0);
+        self.env_horizon[3] = grain_amplitude.max(0.0);
+        self.env_ground[3] = grain_cell.max(0.0);
     }
 
     /// Place this pass's primary rays under `filter` rather than uniformly

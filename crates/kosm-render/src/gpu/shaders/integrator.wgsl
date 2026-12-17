@@ -337,6 +337,97 @@ fn shadow_catcher() -> bool {
     return (render_state.raw_sample & FLAG_SHADOW_CATCHER) != 0u;
 }
 
+// ─── CAD-edge bevel and roughness grain ───────────────────────────────────
+//
+// What a Cycles studio shader adds to a tessellated CAD part (Blender's
+// Bevel node and a Noise texture on roughness): sharp edges catch a sliver of
+// light as if rounded to a small radius, and big faces lose the CG-perfect
+// uniformity of their highlight. Both are off unless set (see
+// `GpuRenderState::set_studio_finish`); the parameters ride the unused `.w`
+// lanes of the gradient environment.
+
+fn bevel_radius() -> f32 {
+    return render_state.env_zenith.w;
+}
+
+// Rays per camera hit. Each pass draws fresh ones, so accumulation averages
+// many more.
+const BEVEL_SAMPLES: u32 = 4u;
+
+// The shading normal at `p` rounded over a ball of radius `r`, the way the
+// Bevel node does it: probe the surface within `r` along three axes (the
+// normal half the time, each tangent a quarter), weight each hit by the
+// inverse of the density all three strategies had of finding it, and
+// average the normals found. Away from an edge every probe lands on the
+// face itself and the normal comes back unchanged.
+fn bevel_normal(p: vec3<f32>, n: vec3<f32>, r: f32, pixel: vec2<u32>) -> vec3<f32> {
+    let f = onb(n);
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < BEVEL_SAMPLES; i = i + 1u) {
+        let u = rand_uniform2(pixel, 701u + i * 13u);
+        let pick = rand_uniform(pixel, 733u + i * 13u);
+        var a = f[2];
+        var d1 = f[0];
+        var d2 = f[1];
+        if pick >= 0.75 {
+            a = f[0];
+            d1 = f[1];
+            d2 = f[2];
+        } else if pick >= 0.5 {
+            a = f[1];
+            d1 = f[2];
+            d2 = f[0];
+        }
+        let rad = r * sqrt(u.x);
+        let phi = 2.0 * PI * u.y;
+        let o = p + d1 * (rad * cos(phi)) + d2 * (rad * sin(phi)) + a * r;
+        let h = trace_scene(o, -a);
+        if h.face_idx == FACE_IDX_MISS || h.t > 2.0 * r {
+            continue;
+        }
+        let hn = hit_normal(h);
+        let dens = 0.5 * abs(dot(hn, f[2])) + 0.25 * abs(dot(hn, f[0])) + 0.25 * abs(dot(hn, f[1]));
+        if dens > 1e-4 {
+            sum += hn / dens;
+        }
+    }
+    if dot(sum, sum) < 1e-12 {
+        return n;
+    }
+    let b = normalize(sum);
+    // Never tilt past the horizon of the true surface.
+    return select(n, b, dot(b, n) > 0.05);
+}
+
+fn grain_hash(c: vec3<i32>) -> f32 {
+    let h = hash_u32(bitcast<u32>(c.x) ^ hash_u32(bitcast<u32>(c.y) ^ hash_u32(bitcast<u32>(c.z) + 0x9e3779b9u)));
+    return f32(h) * (1.0 / 4294967296.0);
+}
+
+fn grain_value(q: vec3<f32>) -> f32 {
+    let c = vec3<i32>(floor(q));
+    let t = fract(q);
+    let s = t * t * (3.0 - 2.0 * t);
+    let x00 = mix(grain_hash(c), grain_hash(c + vec3<i32>(1, 0, 0)), s.x);
+    let x10 = mix(grain_hash(c + vec3<i32>(0, 1, 0)), grain_hash(c + vec3<i32>(1, 1, 0)), s.x);
+    let x01 = mix(grain_hash(c + vec3<i32>(0, 0, 1)), grain_hash(c + vec3<i32>(1, 0, 1)), s.x);
+    let x11 = mix(grain_hash(c + vec3<i32>(0, 1, 1)), grain_hash(c + vec3<i32>(1, 1, 1)), s.x);
+    return mix(mix(x00, x10, s.y), mix(x01, x11, s.y), s.z);
+}
+
+// Roughness at `p`, moved by up to `env_horizon.w` either way by two octaves
+// of value noise with cells `env_ground.w` across.
+fn grain_roughness(p: vec3<f32>, rough: f32) -> f32 {
+    let amp = render_state.env_horizon.w;
+    let cell = render_state.env_ground.w;
+    if amp <= 0.0 || cell <= 0.0 {
+        return rough;
+    }
+    let q = p / cell;
+    let v = (2.0 * grain_value(q) + grain_value(q * 2.03 + 17.0)) / 3.0;
+    return clamp(rough + amp * (2.0 * v - 1.0), 0.0, 1.0);
+}
+
 // Whether the implicit ground takes part in anything past the camera ray.
 // A shadow catcher does: the camera sees only its shadow, but the product
 // still sees a floor, which shadows it and bounces the lights back up into
@@ -2015,6 +2106,7 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
         } else {
             surf.normal = hit_normal(hit);
             surf.material = materials[hit_material_index(hit)];
+            surf.material.roughness = grain_roughness(surf.point, surf.material.roughness);
             dpdu = hit_tangent(hit);
         }
 
@@ -2027,6 +2119,13 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
         var n = surf.normal;
         if dot(n, wo_world) < 0.0 {
             n = -n;
+        }
+        // Rounded CAD edges, where the camera sees them.
+        if depth == 0u && bevel_radius() > 0.0 && hit.face_idx != FACE_IDX_GROUND {
+            let bn = bevel_normal(surf.point, n, bevel_radius(), pixel);
+            if dot(bn, wo_world) > 0.0 {
+                n = bn;
+            }
         }
         // A dispersive material turns the path monochromatic, once.
         if lambda_nm <= 0.0 && mat_is_dispersive(surf.material) {
