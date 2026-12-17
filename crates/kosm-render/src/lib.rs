@@ -46,6 +46,7 @@ pub mod splats;
 mod tables;
 pub use tables::spec_albedo;
 pub mod tlas;
+pub mod tone;
 
 pub use analytic::{Analytic, Frame, Prim};
 pub use bvh::{Bvh, BvhNode, FlatBvhNode};

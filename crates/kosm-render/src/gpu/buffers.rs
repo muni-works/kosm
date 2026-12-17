@@ -572,7 +572,12 @@ pub struct GpuRenderState {
     /// on the subject's silhouette averages background and surface samples
     /// together, and once that mean exists the two cannot be separated again.
     pub background_mode: u32,
-    /// Padding to a 16-byte multiple (required for uniform buffers).
+    /// The shadow catcher's fade radii, as `f32` bits: its shadow fades out
+    /// between `[0]` and `[1]` world units from the origin, measured on the
+    /// floor. Read only under [`FLAG_SHADOW_CATCHER`]; set them with
+    /// [`GpuRenderState::set_shadow_catcher`]. Carved out of what was padding
+    /// to a 16-byte multiple, so the layout is unchanged; the name stays for
+    /// source compatibility.
     pub _pad_bg: [u32; 2],
     /// The previous pass's screen `+x` in `.xyz` and its
     /// [`GpuCamera::basis_mode`] in `.w`, so ReSTIR's temporal reprojection
@@ -649,6 +654,24 @@ pub const FLAG_BUDGET_GUIDES: u32 = 1 << 3;
 /// [`crate::sampler::SamplePattern::BlueNoise`] rather than the white-noise
 /// hash. See [`GpuRenderState::set_sample_pattern`].
 pub const FLAG_BLUE_NOISE: u32 = 1 << 4;
+
+/// `GpuRenderState`'s flag word, bit 5: the implicit ground is a shadow
+/// catcher. A camera ray landing on it returns black with the fraction of the
+/// floor's light the scene blocks as coverage, so the film lays over any
+/// backdrop with the shadow and nothing else of the floor. The plane neither
+/// bounces nor blocks any other ray. See [`GpuRenderState::set_shadow_catcher`].
+pub const FLAG_SHADOW_CATCHER: u32 = 1 << 5;
+
+/// `GpuRenderState`'s flag word, bit 6: tone map the display write with AgX
+/// ([`crate::tone::agx`]) rather than ACES. See [`GpuRenderState::set_tone`].
+pub const FLAG_TONE_AGX: u32 = 1 << 6;
+
+/// `GpuRenderState`'s flag word, bit 7: the display write is straight colour
+/// over coverage — each pixel's covered part tone mapped on its own, alpha its
+/// coverage — rather than the coverage-weighted mean tone mapped as it is. A
+/// client compositing onto a page colour wants this: tone mapping a mean that
+/// already holds a black background darkens every silhouette.
+pub const FLAG_STRAIGHT_ALPHA: u32 = 1 << 7;
 
 /// Where the budget round index sits in `GpuRenderState`'s flag word.
 const BUDGET_ROUND_SHIFT: u32 = 8;
@@ -784,6 +807,42 @@ impl GpuRenderState {
             self._pad3[0] |= FLAG_CAMERA_VISIBLE_LIGHTS;
         } else {
             self._pad3[0] &= !FLAG_CAMERA_VISIBLE_LIGHTS;
+        }
+    }
+
+    /// Make the implicit ground a shadow catcher whose shadow fades out
+    /// between `fade.0` and `fade.1` world units from the origin (on the
+    /// floor), or turn it off with `None`. Turning it on also turns the ground
+    /// on, since the catcher is the ground's camera-ray behaviour; off leaves
+    /// `ground_enabled` as it is. See [`FLAG_SHADOW_CATCHER`].
+    pub fn set_shadow_catcher(&mut self, fade: Option<(f32, f32)>) {
+        match fade {
+            Some((r0, r1)) => {
+                self._pad3[0] |= FLAG_SHADOW_CATCHER;
+                self.ground_enabled = 1;
+                self._pad_bg = [r0.to_bits(), r1.max(r0 + 1e-3).to_bits()];
+            }
+            None => {
+                self._pad3[0] &= !FLAG_SHADOW_CATCHER;
+                self._pad_bg = [0; 2];
+            }
+        }
+    }
+
+    /// The display write's tone curve. ACES is the default.
+    pub fn set_tone(&mut self, tone: crate::tone::Tone) {
+        match tone {
+            crate::tone::Tone::Aces => self._pad3[0] &= !FLAG_TONE_AGX,
+            crate::tone::Tone::Agx => self._pad3[0] |= FLAG_TONE_AGX,
+        }
+    }
+
+    /// Write straight colour over coverage. See [`FLAG_STRAIGHT_ALPHA`].
+    pub fn set_straight_alpha(&mut self, on: bool) {
+        if on {
+            self._pad3[0] |= FLAG_STRAIGHT_ALPHA;
+        } else {
+            self._pad3[0] &= !FLAG_STRAIGHT_ALPHA;
         }
     }
 

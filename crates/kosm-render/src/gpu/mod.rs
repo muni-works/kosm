@@ -31,7 +31,7 @@ pub use buffers::{
     BACKGROUND_BLACK, BACKGROUND_ENVIRONMENT, BACKGROUND_SKY, CAMERA_BASIS_DERIVED,
     CAMERA_BASIS_EXPLICIT, DEFAULT_ENV_INTENSITY, DEFAULT_FIREFLY_CLAMP, DEFAULT_MAX_DEPTH,
     DEFAULT_RR_START, FLAG_BUDGET_GUIDES, FLAG_BUDGET_MASK, FLAG_CAMERA_VISIBLE_LIGHTS,
-    FLAG_RAW_SAMPLE, GpuAreaLight, GpuCamera, GpuMaterial, GpuRenderState, depth_for_frame,
+    FLAG_RAW_SAMPLE, FLAG_SHADOW_CATCHER, FLAG_STRAIGHT_ALPHA, FLAG_TONE_AGX, GpuAreaLight, GpuCamera, GpuMaterial, GpuRenderState, depth_for_frame,
     halton_jitter, pack_light_power_table,
 };
 pub use context::{GpuContext, GpuError};
