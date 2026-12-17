@@ -682,6 +682,9 @@ pub const FLAG_STRAIGHT_ALPHA: u32 = 1 << 7;
 /// reads this pass's geometry rather than the first one's, which is the right
 /// geometry while things move. Set it with [`GpuRenderState::set_write_hits`].
 pub const FLAG_WRITE_HITS: u32 = 1 << 8;
+/// Where [`GpuRenderState::set_outlier_cap`]'s `k` sits in the flags word.
+const OUTLIER_CAP_SHIFT: u32 = 16;
+const OUTLIER_CAP_MASK: u32 = 0xff << OUTLIER_CAP_SHIFT;
 
 /// Where the budget round index sits in `GpuRenderState`'s flag word.
 const BUDGET_ROUND_SHIFT: u32 = 8;
@@ -1010,6 +1013,22 @@ impl GpuRenderState {
         } else {
             self._pad3[0] &= !FLAG_WRITE_HITS;
         }
+    }
+
+    /// Cap each new sample's luminance at `k` times the pixel's running
+    /// average (hue kept), from the fourth pass of an average on; 0 (the
+    /// default) is off, and `k` is held to 255.
+    ///
+    /// Sparkle in a progressive average is a rare, very bright path (a small
+    /// light in a glossy lobe, mostly at the first hit, where
+    /// `firefly_clamp` does not reach) landing on a pixel whose average is
+    /// still low: it shows as a speck until enough samples dilute it. Capping
+    /// it against the average removes the speck as it lands. The cost is
+    /// bias: a path that lights a pixel rarer than about one sample in `k`
+    /// is under-counted, so keep `k` high enough that the look holds (check
+    /// against an uncapped reference). Raw-sample passes are never capped.
+    pub fn set_outlier_cap(&mut self, k: u32) {
+        self._pad3[0] = (self._pad3[0] & !OUTLIER_CAP_MASK) | (k.min(255) << OUTLIER_CAP_SHIFT);
     }
 
     /// The studio finish a Cycles product shader adds to tessellated CAD:

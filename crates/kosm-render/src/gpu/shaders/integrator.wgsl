@@ -335,6 +335,10 @@ const FLAG_STRAIGHT_ALPHA: u32 = 128u;
 // Write the primary hits (depth/normal plane 0 and the feature id) on every
 // pass, not only the first: for a host reprojecting its own history.
 const FLAG_WRITE_HITS: u32 = 256u;
+// Bits 16..23: the outlier cap's k (GpuRenderState::set_outlier_cap); 0 = off.
+fn outlier_cap_k() -> f32 {
+    return f32((render_state.raw_sample >> 16u) & 0xffu);
+}
 
 fn shadow_catcher() -> bool {
     return (render_state.raw_sample & FLAG_SHADOW_CATCHER) != 0u;
@@ -2844,7 +2848,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         // Blend with previous samples using running average
         let prev = accum_buffer[pixel_index_i32(pixel_coord)];
         let weight = 1.0 / f32(render_state.frame_index);
-        accumulated = mix(prev, new_color, weight);
+        var sample = new_color;
+        // The outlier cap: a sample far brighter than the pixel's average so
+        // far is a speck in waiting; scale it down to k times the average.
+        // The floor keeps a dark pixel's ordinary noise uncapped.
+        let k = outlier_cap_k();
+        if k > 0.0 && render_state.frame_index >= 4u {
+            let w = vec3<f32>(0.2126, 0.7152, 0.0722);
+            let cap = max(k * dot(prev.rgb, w), 0.05 * k);
+            let l = dot(sample.rgb, w);
+            if l > cap {
+                sample = vec4<f32>(sample.rgb * (cap / l), sample.a);
+            }
+        }
+        accumulated = mix(prev, sample, weight);
     }
 
     // Spatial denoise — bilateral filter that smooths within similar
