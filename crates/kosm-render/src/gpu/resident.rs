@@ -644,6 +644,54 @@ impl ResidentScene {
         }
     }
 
+    /// Overwrite part of one geometry slab in place: `bytes` at byte `offset`
+    /// of slab `slab` (0-based, in the order the module declares them).
+    ///
+    /// [`ResidentScene::update_scene`] rewrites every slab, which is the
+    /// right call when the scene changed and the wrong one when a client
+    /// moved a few records inside a slab it otherwise left alone — the
+    /// per-instance matrices of a posed assembly are a few hundred bytes at
+    /// the front of a buffer tens of megabytes long. This writes just those.
+    ///
+    /// Nothing else is touched: materials, lights, the environment and the
+    /// bind group all stay as they are, and accumulation is not reset (see
+    /// [`ResidentScene::reset_accumulation`]).
+    ///
+    /// # Errors
+    ///
+    /// Fails, writing nothing, if `slab` is out of range, if the write would
+    /// run past what is allocated for that slab (it never grows one — a
+    /// resize is `update_scene`'s job), or if `offset` or the length is not a
+    /// multiple of 4, which is the alignment a buffer write needs.
+    pub fn write_geometry(
+        &mut self,
+        ctx: &GpuContext,
+        slab: usize,
+        offset: u64,
+        bytes: &[u8],
+    ) -> Result<(), GpuError> {
+        let n = self.geometry.len();
+        let Some(dst) = self.geometry.get(slab) else {
+            return Err(GpuError::InvalidInput(format!(
+                "write_geometry: slab {slab} out of range (the module has {n})"
+            )));
+        };
+        let len = bytes.len() as u64;
+        if offset % 4 != 0 || len % 4 != 0 {
+            return Err(GpuError::InvalidInput(format!(
+                "write_geometry: offset {offset} and length {len} must be multiples of 4"
+            )));
+        }
+        if offset.checked_add(len).is_none_or(|end| end > dst.capacity) {
+            return Err(GpuError::InvalidInput(format!(
+                "write_geometry: {len} bytes at {offset} overrun slab {slab} ({} allocated)",
+                dst.capacity
+            )));
+        }
+        ctx.queue.write_buffer(&dst.buffer, offset, bytes);
+        Ok(())
+    }
+
     fn set_lights_inner(&mut self, ctx: &GpuContext, lights: &[GpuAreaLight]) -> bool {
         let mut packed = at_least_one(lights);
         pack_light_power_table(&mut packed);
