@@ -318,6 +318,30 @@ const FLAG_BUDGET_GUIDES: u32 = 8u;
 // (`sampler.wgsl`) instead of the white-noise hash.
 const FLAG_BLUE_NOISE: u32 = 16u;
 
+// Flag bit 5: the implicit ground is a shadow catcher. A camera ray that
+// lands on it returns black with the fraction of the light it receives that
+// the scene blocks as its coverage, so the film composites onto any backdrop
+// with the shadow and nothing else of the floor. The plane plays no part in
+// any other ray: it neither bounces light nor blocks it. `_pad_bg` carries the
+// radii its shadow fades out between. Mirrors `FLAG_SHADOW_CATCHER` in
+// `buffers.rs`.
+const FLAG_SHADOW_CATCHER: u32 = 32u;
+// Flag bit 6: tone map with the AgX approximation rather than ACES.
+const FLAG_TONE_AGX: u32 = 64u;
+// Flag bit 7: the display write is straight (unpremultiplied) colour over
+// coverage, tone mapped from the pixel's mean colour where it is covered, so
+// a client can lay it over any page colour without a dark halo.
+const FLAG_STRAIGHT_ALPHA: u32 = 128u;
+
+fn shadow_catcher() -> bool {
+    return (render_state.raw_sample & FLAG_SHADOW_CATCHER) != 0u;
+}
+
+// Whether the implicit ground takes part in anything past the camera ray.
+fn ground_in_paths() -> bool {
+    return render_state.ground_enabled != 0u && !shadow_catcher();
+}
+
 fn blue_noise_mode() -> bool {
     return (render_state.raw_sample & FLAG_BLUE_NOISE) != 0u;
 }
@@ -561,7 +585,13 @@ fn intersect_ground(origin: vec3<f32>, dir: vec3<f32>) -> GroundHit {
     // sits) so the ground reads as "platform under the model" rather than
     // "puddle around the camera".
     let horizontal_from_origin = length(p.xy);
-    let fade = 1.0 - smoothstep(100.0, 1500.0, horizontal_from_origin);
+    var r0 = 100.0;
+    var r1 = 1500.0;
+    if shadow_catcher() && render_state._pad_bg.y != 0u {
+        r0 = bitcast<f32>(render_state._pad_bg.x);
+        r1 = bitcast<f32>(render_state._pad_bg.y);
+    }
+    let fade = 1.0 - smoothstep(r0, r1, horizontal_from_origin);
     if fade <= 0.0 {
         return hit;
     }
@@ -693,6 +723,42 @@ fn world_to_screen_coords(world_pos: vec3<f32>) -> vec2<i32> {
 }
 
 // ACES Narkowicz tonemap. Cleaner highlights and richer mids than Reinhard.
+// AgX, after Troy Sobotka's, in the common polynomial fit: inset into a
+// wider gamut, log encode over [-12.47, 4.03] EV, a sigmoid, outset. Highlights
+// roll off and desaturate toward white instead of clipping, and saturated
+// emitters (an orange ring) stay their hue. Returns display-linear, like
+// `tonemap_aces`. Mirrors `tone::agx` in Rust, for stills tone mapped on the
+// CPU from a linear film.
+fn tonemap_agx(x: vec3<f32>) -> vec3<f32> {
+    let inset = mat3x3<f32>(
+        vec3<f32>(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
+        vec3<f32>(0.0784335999999992, 0.878468636469772, 0.0784336),
+        vec3<f32>(0.0792237451477643, 0.0791661274605434, 0.879142973793104),
+    );
+    let outset = mat3x3<f32>(
+        vec3<f32>(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
+        vec3<f32>(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
+        vec3<f32>(-0.0990297440797205, -0.0989611768448433, 1.15107367264116),
+    );
+    let min_ev = -12.47393;
+    let max_ev = 4.026069;
+    var v = inset * max(x, vec3<f32>(1e-10));
+    v = clamp(log2(v), vec3<f32>(min_ev), vec3<f32>(max_ev));
+    v = (v - min_ev) / (max_ev - min_ev);
+    let v2 = v * v;
+    let v4 = v2 * v2;
+    v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+    v = outset * v;
+    return clamp(pow(max(v, vec3<f32>(0.0)), vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn tonemap(x: vec3<f32>) -> vec3<f32> {
+    if (render_state.raw_sample & FLAG_TONE_AGX) != 0u {
+        return tonemap_agx(x);
+    }
+    return tonemap_aces(x);
+}
+
 fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {
     let a = 2.51;
     let b = 0.03;
@@ -840,7 +906,7 @@ fn shadow_transmittance(origin: vec3<f32>, dir: vec3<f32>, max_dist: f32) -> f32
     // the surface it left, the far end so it does not find the light's own
     // surface just short of `max_dist`.
     let eps = ray_eps(origin);
-    if render_state.ground_enabled != 0u {
+    if ground_in_paths() {
         let g = intersect_ground(origin, dir);
         if g.t > eps && g.t < max_dist - eps {
             return -1.0;
@@ -2098,7 +2164,7 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
 
         // Trace the next segment.
         hit = trace_scene(ray_o, ray_d);
-        if render_state.ground_enabled != 0u {
+        if ground_in_paths() {
             let g = intersect_ground(ray_o, ray_d);
             if g.t < hit.t {
                 hit.t = g.t;
@@ -2119,9 +2185,61 @@ fn path_trace(first: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>
     return vec4<f32>(l, alpha);
 }
 
+// How much of the light reaching floor point `p` the scene blocks, in [0, 1]:
+// one shadow ray to a point on every area light, and one cosine-weighted ray
+// to the environment, each weighted by the irradiance it would bring unblocked.
+// A ratio of the sample's own estimates rather than of their means, so it is
+// slightly biased, as a shadow catcher's matte usually is; it never goes
+// outside [0, 1].
+fn catcher_shadow(p: vec3<f32>, pixel: vec2<u32>) -> f32 {
+    let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let o = p + vec3<f32>(0.0, 0.0, ray_eps(p));
+    var open = 0.0;
+    var lit = 0.0;
+    for (var i = 0u; i < render_state.light_count; i = i + 1u) {
+        let l = lights[i];
+        let r = rand_uniform2(pixel, 211u + i * 7u);
+        let lp = l.center.xyz + l.u.xyz * (2.0 * r.x - 1.0) + l.v.xyz * (2.0 * r.y - 1.0);
+        let to_light = lp - o;
+        let d = length(to_light);
+        if d < 1e-6 {
+            continue;
+        }
+        let wi = to_light / d;
+        let cos_l = -dot(wi, light_normal(l));
+        if wi.z <= 0.0 || cos_l <= 0.0 {
+            continue;
+        }
+        let e = dot(l.emission.rgb, lum) * wi.z * cos_l * light_area(l) / (d * d);
+        open = open + e;
+        let tr = shadow_transmittance(o, wi, d);
+        if tr > 0.0 {
+            lit = lit + e * tr;
+        }
+    }
+    let u = rand_uniform2(pixel, 307u);
+    let wi = sample_hemisphere_cosine(vec3<f32>(0.0, 0.0, 1.0), u);
+    let e = dot(env_radiance(wi), lum) * PI;
+    open = open + e;
+    if trace_scene(o, wi).face_idx == 0xFFFFFFFFu {
+        lit = lit + e;
+    }
+    if open <= 0.0 {
+        return 0.0;
+    }
+    return clamp(1.0 - lit / open, 0.0, 1.0);
+}
+
 // Entry point used by the main pass. Returns LINEAR radiance in .rgb and
 // coverage in .a; tonemapping happens once, after accumulation.
 fn shade(hit: RayHit, origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<u32>) -> vec4<f32> {
+    // A shadow catcher's floor is black, covered by as much as it is shadowed.
+    if hit.face_idx == FACE_IDX_GROUND && shadow_catcher() {
+        g_lobe_diffuse = vec3<f32>(0.0);
+        g_lobe_specular = vec3<f32>(0.0);
+        let p = origin + dir * hit.t;
+        return vec4<f32>(0.0, 0.0, 0.0, catcher_shadow(p, pixel) * hit.uv.x);
+    }
     if hit.face_idx == 0xFFFFFFFFu {
         // No geometry in front of the camera. A visible emitter is still in
         // front of it: `path_trace` is never entered on this branch, so the
@@ -2625,10 +2743,18 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // already-compressed values and darkened highlights as frames piled up.)
     // Edge lines and debug overlays are authored in display space, so they are
     // composited after this point.
-    final_color = vec4<f32>(
-        pow(tonemap_aces(final_color.rgb), vec3<f32>(1.0 / 2.2)),
-        final_color.a,
-    );
+    if (render_state.raw_sample & FLAG_STRAIGHT_ALPHA) != 0u {
+        // Straight colour: tone map the covered part's own mean, not that
+        // mean already averaged with a black background.
+        let a = final_color.a;
+        let c = select(vec3<f32>(0.0), final_color.rgb / max(a, 1e-6), a > 1e-4);
+        final_color = vec4<f32>(pow(tonemap(c), vec3<f32>(1.0 / 2.2)), a);
+    } else {
+        final_color = vec4<f32>(
+            pow(tonemap(final_color.rgb), vec3<f32>(1.0 / 2.2)),
+            final_color.a,
+        );
+    }
 
     // Apply Fusion-style edge lines on later frames (stable depth/normal/face-ID data).
     // The Sobel edge overlay is a STYLISATION, not a shading term: it fights
