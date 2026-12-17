@@ -338,9 +338,17 @@ fn shadow_catcher() -> bool {
 }
 
 // Whether the implicit ground takes part in anything past the camera ray.
+// A shadow catcher does: the camera sees only its shadow, but the product
+// still sees a floor, which shadows it and bounces the lights back up into
+// it (as a Cycles shadow catcher does).
 fn ground_in_paths() -> bool {
-    return render_state.ground_enabled != 0u && !shadow_catcher();
+    return render_state.ground_enabled != 0u;
 }
+
+// How far out the catcher's floor reaches for everything but the camera ray,
+// in multiples of its shadow-fade outer radius: a plane eight product
+// diagonals across, as the Blender studio builds it (r1 = 0.6 diagonal).
+const CATCHER_FLOOR_REACH: f32 = 6.667;
 
 fn blue_noise_mode() -> bool {
     return (render_state.raw_sample & FLAG_BLUE_NOISE) != 0u;
@@ -592,7 +600,11 @@ fn intersect_ground(origin: vec3<f32>, dir: vec3<f32>) -> GroundHit {
         r1 = bitcast<f32>(render_state._pad_bg.y);
     }
     let fade = 1.0 - smoothstep(r0, r1, horizontal_from_origin);
-    if fade <= 0.0 {
+    // The catcher's floor outlives its visible shadow: past the fade it is
+    // still there to bounce from, out to its own edge. The camera ray sees a
+    // zero fade there, which `shade` turns into no shadow at all.
+    let reach = select(0.0, r1 * CATCHER_FLOOR_REACH, shadow_catcher());
+    if fade <= 0.0 && horizontal_from_origin > reach {
         return hit;
     }
 
@@ -956,6 +968,12 @@ fn ground_material() -> GpuMaterial {
     m.color = vec4<f32>(0.55, 0.55, 0.56, 1.0);
     m.metallic = 0.0;
     m.roughness = 0.6;
+    if shadow_catcher() {
+        // The Blender studio's catcher floor is a default Principled BSDF:
+        // 0.8 grey, roughness 0.5. Its bounce is part of the look.
+        m.color = vec4<f32>(0.8, 0.8, 0.8, 1.0);
+        m.roughness = 0.5;
+    }
     m.clearcoat = 0.0;
     m.clearcoat_roughness = 0.1;
     m.ior = 1.5;
