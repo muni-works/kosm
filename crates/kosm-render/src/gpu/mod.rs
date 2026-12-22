@@ -49,5 +49,5 @@ pub use neural::{NeuralDenoiser, NeuralPipeline};
 pub use pipeline::RayTracePipeline;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pipeline::{OfflineOptions, OfflineResult};
-pub use resident::ResidentScene;
+pub use resident::{BLUE_NOISE_MASK_BINDING, ResidentScene, blue_noise_mask_view};
 pub use scene::{NoGeometry, SceneRef};
