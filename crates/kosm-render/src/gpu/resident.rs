@@ -497,6 +497,62 @@ impl CausticBinding {
     }
 }
 
+/// Where the trace shader reads the blue-noise mask: an `rg8uint` 128×128
+/// texture at `@group(0) @binding(18)`. See `shaders/sampler.wgsl` for why
+/// it is a texture and not a `const` array.
+pub const BLUE_NOISE_MASK_BINDING: u32 = 18;
+
+/// Upload [`crate::sampler::MASK`] as the texture the sample pattern reads
+/// at [`BLUE_NOISE_MASK_BINDING`]: one `rg8uint` texel per pixel, (u, v).
+/// For harnesses that compose [`super::shaders::sampler_shader`] themselves.
+pub fn blue_noise_mask_view(ctx: &GpuContext) -> wgpu::TextureView {
+    let size = crate::sampler::MASK_SIZE;
+    upload_tex_bytes(
+        ctx,
+        "Blue Noise Mask",
+        size,
+        size,
+        wgpu::TextureFormat::Rg8Uint,
+        2,
+        crate::sampler::MASK,
+    )
+}
+
+/// The blue-noise mask binding, owned by whatever builds the bind group.
+pub(super) struct BlueNoiseMask {
+    view: wgpu::TextureView,
+}
+
+impl BlueNoiseMask {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
+        Self {
+            view: blue_noise_mask_view(ctx),
+        }
+    }
+
+    /// The layout entry, for the pipeline's bind group layout.
+    pub(super) fn layout_entry() -> wgpu::BindGroupLayoutEntry {
+        wgpu::BindGroupLayoutEntry {
+            binding: BLUE_NOISE_MASK_BINDING,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }
+    }
+
+    /// The bind group entry.
+    pub(super) fn entry(&self) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding: BLUE_NOISE_MASK_BINDING,
+            resource: wgpu::BindingResource::TextureView(&self.view),
+        }
+    }
+}
+
 /// Pad a packed array to at least one element: WGSL cannot bind a zero-length
 /// storage array, and every one of these is indexed through a count that came
 /// from the same upload, so the filler is never read.
@@ -522,6 +578,8 @@ pub struct ResidentScene {
     env: EnvTextures,
     /// The photon map, or the empty binding. See [`ResidentScene::set_caustics`].
     caustics: CausticBinding,
+    /// The sample pattern's blue-noise mask (binding 18).
+    blue_noise: BlueNoiseMask,
     targets: FrameTargets,
     camera_buffer: wgpu::Buffer,
     render_state_buffer: wgpu::Buffer,
@@ -567,6 +625,7 @@ impl ResidentScene {
             lights: Slab::new(ctx, "Resident Area Lights", bytemuck::cast_slice(&lights)),
             env: EnvTextures::new(ctx, scene),
             caustics: CausticBinding::new(ctx, None),
+            blue_noise: BlueNoiseMask::new(ctx),
             targets: FrameTargets::new(ctx, width, height),
             camera_buffer: ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Resident Camera Buffer"),
@@ -785,6 +844,16 @@ impl ResidentScene {
         self.history.as_mut()
     }
 
+    /// The primary hits of the last pass traced at `frame_index` 1 (or as a
+    /// raw sample, or with [`crate::gpu::FLAG_WRITE_HITS`]), for a host's
+    /// own temporal reprojection: plane 0 of the
+    /// first buffer is each pixel's `(world normal, t)` (`t` is `MAX_T` on a
+    /// miss), and the second the geometry module's hit index per pixel
+    /// (`0xFFFFFFFF` on a miss). Both row-major over the scene's size.
+    pub fn primary_hit_buffers(&self) -> (&wgpu::Buffer, &wgpu::Buffer) {
+        (&self.targets.depth_normal, &self.targets.feature_id)
+    }
+
     /// The buffers a raw-sample pass wrote: this pass's own linear sample
     /// (three planes: summed, diffuse, specular), and the depth/normal buffer
     /// whose planes 1, 2, 4 and 5 are the guides.
@@ -871,6 +940,7 @@ impl ResidentScene {
         ]
         .into_iter()
         .chain(self.caustics.entries())
+        .chain(std::iter::once(self.blue_noise.entry()))
         .chain(
             self.geometry
                 .iter()

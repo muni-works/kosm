@@ -47,6 +47,19 @@ pub struct PathTraceOptions {
     pub firefly_clamp_warmup: u32,
     /// Render the environment behind the subject rather than leaving it clear.
     pub show_background: bool,
+    /// Whether a camera ray can land on an [`AreaLight`].
+    ///
+    /// `true` — the default, and what every render before this field did —
+    /// draws a panel in frame as the bright slab it is, which is right for a
+    /// scene whose lights are part of the set. `false` is the photographer's
+    /// rig: the camera sees past the panels to whatever is behind them, while
+    /// every later bounce still finds them, so they go on lighting the scene
+    /// and showing up in reflections.
+    ///
+    /// The device's counterpart is
+    /// `GpuRenderState::set_camera_visible_lights`, which defaults the other
+    /// way; a caller comparing the two tiers has to set one of them.
+    pub camera_visible_lights: bool,
     /// Random seed.
     pub seed: u64,
     /// Stop sampling a pixel early once its own variance estimate says the
@@ -97,6 +110,7 @@ impl Default for PathTraceOptions {
             firefly_clamp_relative: None,
             firefly_clamp_warmup: 16,
             show_background: true,
+            camera_visible_lights: true,
             seed: 0x5eed_1234,
             adaptive: true,
             filter: PixelFilter::Box,
@@ -162,7 +176,11 @@ pub(crate) fn radiance<G: Geometry>(
     let mut medium: Option<Pbr> = None;
 
     for depth in 0..opts.max_depth {
-        let landing = scene.intersect(accel, &ray);
+        let landing = if depth == 0 && !opts.camera_visible_lights {
+            scene.intersect_surfaces(accel, &ray).0
+        } else {
+            scene.intersect(accel, &ray)
+        };
         // The splat cloud along this segment, composited front to back and
         // stopped at whatever the segment ran into. A captured cloud is a
         // radiance field with its lighting already baked in, so it is added
@@ -827,6 +845,66 @@ mod tests {
     use crate::cpu::testing::*;
     #[allow(unused_imports)]
     use crate::geometry::TriMesh;
+
+    /// `camera_visible_lights: false` hides a panel from camera rays and from
+    /// nothing else: a mirror floor under it shows it exactly as before, and
+    /// a diffuse floor is lit exactly as before.
+    #[test]
+    fn hidden_lights_leave_the_frame_but_not_the_reflections() {
+        let floor = |material: Pbr| Scene::<TriMesh> {
+            env: Environment::constant([0.25; 3]),
+            ground: Some(Ground {
+                z: 0.0,
+                material,
+                shadow_catcher: false,
+            }),
+            ..open_scene(vec![panel(Point3::new(0.0, 0.0, 10.0), [7.0; 3], 3.0)])
+        };
+        let mirror = floor(Pbr {
+            base_color: [1.0; 3],
+            metallic: 1.0,
+            roughness: 0.1,
+            ..Default::default()
+        });
+        let matte = floor(Pbr {
+            base_color: [0.8; 3],
+            roughness: 1.0,
+            ..Default::default()
+        });
+        let trace = |scene: &Scene<TriMesh>, visible: bool, dir: Vec3| {
+            let accel = SceneAccel::build(scene);
+            let opts = PathTraceOptions {
+                camera_visible_lights: visible,
+                ..Default::default()
+            };
+            let ray = Ray::new(Point3::new(0.0, 0.0, 5.0), dir);
+            let mut sum = 0.0f64;
+            let mut hit = false;
+            for i in 0..512 {
+                let mut rng = Rng::new(i);
+                let (l, p) = radiance(scene, &accel, &opts, None, None, ray, &mut rng);
+                sum += l[1] as f64;
+                hit |= p.hit;
+            }
+            (sum / 512.0, hit)
+        };
+        let (up, down) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, -1.0));
+
+        // Straight at the panel: its own emission, or the sky behind it — and
+        // then an escaped ray, so alpha and the denoiser see background.
+        assert_eq!(trace(&mirror, true, up), (7.0, true));
+        assert_eq!(trace(&mirror, false, up), (0.25, false));
+
+        // Down into the mirror, which sends the ray up into the panel.
+        let shown = trace(&mirror, true, down);
+        assert!(shown.0 > 6.0, "the mirror should show the panel: {shown:?}");
+        assert_eq!(trace(&mirror, false, down), shown);
+
+        // Down onto the matte floor, which the panel lights.
+        let lit = trace(&matte, true, down);
+        assert!(lit.0 > 0.5, "the panel should light the floor: {lit:?}");
+        assert_eq!(trace(&matte, false, down), lit);
+    }
 
     /// A white subsurface object in a white furnace must read exactly white.
     ///

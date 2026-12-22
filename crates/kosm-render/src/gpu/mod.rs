@@ -31,8 +31,9 @@ pub use buffers::{
     BACKGROUND_BLACK, BACKGROUND_ENVIRONMENT, BACKGROUND_SKY, CAMERA_BASIS_DERIVED,
     CAMERA_BASIS_EXPLICIT, DEFAULT_ENV_INTENSITY, DEFAULT_FIREFLY_CLAMP, DEFAULT_MAX_DEPTH,
     DEFAULT_RR_START, FLAG_BUDGET_GUIDES, FLAG_BUDGET_MASK, FLAG_CAMERA_VISIBLE_LIGHTS,
-    FLAG_RAW_SAMPLE, FLAG_SHADOW_CATCHER, FLAG_STRAIGHT_ALPHA, FLAG_TONE_AGX, GpuAreaLight, GpuCamera, GpuMaterial, GpuRenderState, depth_for_frame,
-    halton_jitter, pack_light_power_table,
+    FLAG_RAW_SAMPLE, FLAG_SHADOW_CATCHER, FLAG_STRAIGHT_ALPHA, FLAG_TONE_AGX, FLAG_WRITE_HITS,
+    GpuAreaLight, GpuCamera, GpuMaterial, GpuRenderState, depth_for_frame, halton_jitter,
+    pack_light_power_table,
 };
 pub use context::{GpuContext, GpuError};
 pub use geometry::{
@@ -48,5 +49,5 @@ pub use neural::{NeuralDenoiser, NeuralPipeline};
 pub use pipeline::RayTracePipeline;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pipeline::{OfflineOptions, OfflineResult};
-pub use resident::ResidentScene;
+pub use resident::{BLUE_NOISE_MASK_BINDING, ResidentScene, blue_noise_mask_view};
 pub use scene::{NoGeometry, SceneRef};

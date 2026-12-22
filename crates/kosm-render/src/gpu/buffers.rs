@@ -494,7 +494,9 @@ pub struct GpuRenderState {
     /// field name stays for source compatibility.
     pub _pad3: [u32; 1],
     /// Radiance straight up under the analytic gradient environment, in
-    /// `.rgb`; `.w` is unused.
+    /// `.rgb`. The `.w` lanes of this and the next two carry the studio
+    /// finish instead (bevel radius, grain amplitude, grain cell): see
+    /// [`GpuRenderState::set_studio_finish`].
     ///
     /// These three mirror [`crate::pathtrace::GradientEnv`]'s fields, and used
     /// to be compiled into the shader instead. A CPU scene lit by any gradient
@@ -672,6 +674,17 @@ pub const FLAG_TONE_AGX: u32 = 1 << 6;
 /// client compositing onto a page colour wants this: tone mapping a mean that
 /// already holds a black background darkens every silhouette.
 pub const FLAG_STRAIGHT_ALPHA: u32 = 1 << 7;
+
+/// Bit in [`GpuRenderState::_pad3`]: write the primary hits (see
+/// [`crate::gpu::ResidentScene::primary_hit_buffers`]) on every pass, not
+/// only at `frame_index` 1. For a host that reprojects its own history while
+/// still letting passes accumulate and filter. Later passes' edge filter then
+/// reads this pass's geometry rather than the first one's, which is the right
+/// geometry while things move. Set it with [`GpuRenderState::set_write_hits`].
+pub const FLAG_WRITE_HITS: u32 = 1 << 8;
+/// Where [`GpuRenderState::set_outlier_cap`]'s `k` sits in the flags word.
+const OUTLIER_CAP_SHIFT: u32 = 16;
+const OUTLIER_CAP_MASK: u32 = 0xff << OUTLIER_CAP_SHIFT;
 
 /// Where the budget round index sits in `GpuRenderState`'s flag word.
 const BUDGET_ROUND_SHIFT: u32 = 8;
@@ -986,9 +999,48 @@ impl GpuRenderState {
     pub fn set_gradient_env(&mut self, g: &crate::pathtrace::GradientEnv) {
         self.env_mode = 0;
         self.env_intensity = g.intensity;
-        self.env_zenith = rgba(g.zenith);
-        self.env_horizon = rgba(g.horizon);
-        self.env_ground = rgba(g.ground);
+        // `.w` carries the studio finish (see `set_studio_finish`), not sky.
+        let keep = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+        self.env_zenith = keep(g.zenith, self.env_zenith[3]);
+        self.env_horizon = keep(g.horizon, self.env_horizon[3]);
+        self.env_ground = keep(g.ground, self.env_ground[3]);
+    }
+
+    /// Write the primary hits on every pass: see [`FLAG_WRITE_HITS`].
+    pub fn set_write_hits(&mut self, on: bool) {
+        if on {
+            self._pad3[0] |= FLAG_WRITE_HITS;
+        } else {
+            self._pad3[0] &= !FLAG_WRITE_HITS;
+        }
+    }
+
+    /// Cap each new sample's luminance at `k` times the pixel's running
+    /// average (hue kept), from the fourth pass of an average on; 0 (the
+    /// default) is off, and `k` is held to 255.
+    ///
+    /// Sparkle in a progressive average is a rare, very bright path (a small
+    /// light in a glossy lobe, mostly at the first hit, where
+    /// `firefly_clamp` does not reach) landing on a pixel whose average is
+    /// still low: it shows as a speck until enough samples dilute it. Capping
+    /// it against the average removes the speck as it lands. The cost is
+    /// bias: a path that lights a pixel rarer than about one sample in `k`
+    /// is under-counted, so keep `k` high enough that the look holds (check
+    /// against an uncapped reference). Raw-sample passes are never capped.
+    pub fn set_outlier_cap(&mut self, k: u32) {
+        self._pad3[0] = (self._pad3[0] & !OUTLIER_CAP_MASK) | (k.min(255) << OUTLIER_CAP_SHIFT);
+    }
+
+    /// The studio finish a Cycles product shader adds to tessellated CAD:
+    /// sharp edges shaded as if rounded to `bevel_radius` (world units; the
+    /// camera's hits only, a few probe rays each), and roughness moved up to
+    /// `grain_amplitude` either way by value noise with cells `grain_cell`
+    /// across. Zeros turn each off, which is the default. Carried in the
+    /// gradient environment's unused `.w` lanes, so the layout is unchanged.
+    pub fn set_studio_finish(&mut self, bevel_radius: f32, grain_amplitude: f32, grain_cell: f32) {
+        self.env_zenith[3] = bevel_radius.max(0.0);
+        self.env_horizon[3] = grain_amplitude.max(0.0);
+        self.env_ground[3] = grain_cell.max(0.0);
     }
 
     /// Place this pass's primary rays under `filter` rather than uniformly
