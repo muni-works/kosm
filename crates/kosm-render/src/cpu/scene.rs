@@ -242,8 +242,12 @@ impl<G: Geometry> Scene<G> {
         }
     }
 
-    /// Closest intersection against objects, ground, and lights.
-    pub(crate) fn intersect(&self, accel: &SceneAccel<G>, ray: &Ray) -> Landing {
+    /// Closest intersection against objects and ground, and its distance
+    /// (infinite for a miss). Lights are left out: this is what a camera ray
+    /// meets when [`PathTraceOptions::camera_visible_lights`] is off.
+    ///
+    /// [`PathTraceOptions::camera_visible_lights`]: super::PathTraceOptions::camera_visible_lights
+    pub(crate) fn intersect_surfaces(&self, accel: &SceneAccel<G>, ray: &Ray) -> (Landing, f64) {
         let mut best_t = f64::INFINITY;
         let mut landing = Landing::Miss;
 
@@ -285,6 +289,13 @@ impl<G: Geometry> Scene<G> {
                 }
             }
         }
+
+        (landing, best_t)
+    }
+
+    /// Closest intersection against objects, ground, and lights.
+    pub(crate) fn intersect(&self, accel: &SceneAccel<G>, ray: &Ray) -> Landing {
+        let (mut landing, mut best_t) = self.intersect_surfaces(accel, ray);
 
         for (i, l) in self.lights.iter().enumerate() {
             if let Some(t) = l.intersect(ray) {
