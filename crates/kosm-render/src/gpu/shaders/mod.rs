@@ -22,36 +22,16 @@ pub const ENV_SHADER: &str = include_str!("env.wgsl");
 /// See [`super::analytic`].
 pub const ANALYTIC_SHADER: &str = include_str!("analytic.wgsl");
 
-/// The sample pattern: the blue-noise sampler's functions, minus the mask.
-/// Not valid WGSL on its own — [`sampler_shader`] splices the mask in.
+/// The sample pattern: the blue-noise sampler's functions and the mask's
+/// binding. Kept under its old name; [`sampler_shader`] is the same text.
 pub const SAMPLER_SHADER_BODY: &str = include_str!("sampler.wgsl");
 
-/// The sample pattern module, whole: the blue-noise mask as a `const` array
-/// and the functions that read it. See [`crate::sampler`].
+/// The sample pattern module, whole. The blue-noise mask is not in the
+/// text: it is an `rg8uint` texture at `@group(0) @binding(18)`, which the
+/// caller binds (see [`crate::sampler::MASK`] and
+/// [`super::BLUE_NOISE_MASK_BINDING`]). See [`crate::sampler`].
 pub fn sampler_shader() -> String {
-    use std::fmt::Write;
-    let mask = crate::sampler::MASK;
-    let words = mask.len() / 4;
-    let mut out = String::with_capacity(words * 12 + SAMPLER_SHADER_BODY.len() + 128);
-    write!(
-        out,
-        "const BLUE_NOISE_MASK: array<u32, {words}> = array<u32, {words}>("
-    )
-    .unwrap();
-    for (i, w) in mask.chunks_exact(4).enumerate() {
-        if i % 8 == 0 {
-            out.push('\n');
-        }
-        write!(
-            out,
-            "{:#010x}u,",
-            u32::from_le_bytes([w[0], w[1], w[2], w[3]])
-        )
-        .unwrap();
-    }
-    out.push_str("\n);\n");
-    out.push_str(SAMPLER_SHADER_BODY);
-    out
+    SAMPLER_SHADER_BODY.to_string()
 }
 
 /// The integrator. Not valid WGSL on its own — see [`compose`].

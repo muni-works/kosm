@@ -12,7 +12,7 @@
 
 #![cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 
-use kosm_render::gpu::{GpuContext, shaders};
+use kosm_render::gpu::{BLUE_NOISE_MASK_BINDING, GpuContext, blue_noise_mask_view, shaders};
 use kosm_render::sampler::SamplePattern;
 
 const HARNESS: &str = r#"
@@ -42,6 +42,7 @@ fn run(ctx: &GpuContext, keys: &[[u32; 4]]) -> Vec<[f32; 2]> {
             format!("{}\n{HARNESS}", shaders::sampler_shader()).into(),
         ),
     });
+    let mask = blue_noise_mask_view(ctx);
     let out_size = (keys.len() * 8) as u64;
     let in_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("keys"),
@@ -72,7 +73,20 @@ fn run(ctx: &GpuContext, keys: &[[u32; 4]]) -> Vec<[f32; 2]> {
     };
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
-        entries: &[entry(0, true), entry(1, false)],
+        entries: &[
+            entry(0, true),
+            entry(1, false),
+            wgpu::BindGroupLayoutEntry {
+                binding: BLUE_NOISE_MASK_BINDING,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
     });
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
@@ -85,6 +99,10 @@ fn run(ctx: &GpuContext, keys: &[[u32; 4]]) -> Vec<[f32; 2]> {
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: out_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: BLUE_NOISE_MASK_BINDING,
+                resource: wgpu::BindingResource::TextureView(&mask),
             },
         ],
     });

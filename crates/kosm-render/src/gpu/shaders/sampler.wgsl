@@ -1,9 +1,18 @@
 // The sample pattern, on the device. A port of `sampler.rs`, bit for bit:
 // `tests/gpu_sampler.rs` compares the two over a grid of (pixel, frame, dim).
 //
-// Composed after the prelude by `shaders::trace_shader`, with the mask
-// spliced in by `shaders::sampler_shader` as `BLUE_NOISE_MASK` — 128×128
-// shift vectors, two bytes (u, v) each, packed four bytes to a u32, row-major.
+// Composed after the prelude by `shaders::trace_shader`. The mask — 128×128
+// shift vectors, two bytes (u, v) each — is an `rg8uint` texture at binding
+// 18, uploaded from `sampler::MASK` by `gpu::resident::BlueNoiseMask`.
+//
+// A texture, not a `const` array: a dynamically indexed 32 KB `const` is
+// lowered to a per-invocation local copy, and NVIDIA's Vulkan driver refuses
+// the tracer outright ("failed to validate local memory") once it is inlined
+// into the integrator. A `var<private>` is per-invocation too and fails the
+// same way. Textures also sit outside the storage-buffer budget, which the
+// renderer's other bindings already exhaust.
+
+@group(0) @binding(18) var blue_noise_mask: texture_2d<u32>;
 
 const MASK_SIZE: u32 = 128u;
 
@@ -57,9 +66,8 @@ fn sobol_dim1(index: u32) -> u32 {
 
 // The mask's shift vector at (x, y), on the torus: (u, v) in 256ths.
 fn mask_at(x: u32, y: u32) -> vec2<u32> {
-    let i = ((y % MASK_SIZE) * MASK_SIZE + (x % MASK_SIZE)) * 2u;
-    let word = BLUE_NOISE_MASK[i >> 2u] >> ((i & 3u) * 8u);
-    return vec2<u32>(word & 0xFFu, (word >> 8u) & 0xFFu);
+    let texel = textureLoad(blue_noise_mask, vec2<u32>(x % MASK_SIZE, y % MASK_SIZE), 0);
+    return texel.xy;
 }
 
 // The blue-noise pattern at (pixel, frame, dim): one Owen-scrambled Sobol
