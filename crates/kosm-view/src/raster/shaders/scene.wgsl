@@ -286,6 +286,101 @@ fn convolve(sh: array<f32, 54>, n: vec3<f32>) -> array<f32, 6> {
     return out;
 }
 
+// Irradiance at two normals, six bands each, low three then high three.
+struct ProbePair {
+    n_lo: vec3<f32>,
+    n_hi: vec3<f32>,
+    d_lo: vec3<f32>,
+    d_hi: vec3<f32>,
+};
+
+// `convolve(probe_sh(p), ·)` at the two normals an opaque fragment asks for, in
+// one walk and without ever holding the block. An `array<f32, 54>` indexed by a
+// variable lives in scratch memory, and on a Steam Deck writing and rereading
+// it was most of the frame.
+fn probe_pair(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>) -> ProbePair {
+    var out = ProbePair(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
+    var kn = sh_cosine(n);
+    var kd = sh_cosine(d);
+    let nx = u.probe_dims.x;
+    let ny = u.probe_dims.y;
+    let nz = u.probe_dims.z;
+    let ns = u.probe_dims.w;
+    if nx == 0u || ny == 0u || nz == 0u || ns == 0u {
+        return out;
+    }
+    let sp = max(u.probe_origin.w, 1e-6);
+    let t = (p - u.probe_origin.xyz) / sp;
+    let last = vec3<f32>(f32(nx - 1u), f32(ny - 1u), f32(nz - 1u));
+    let cl = clamp(floor(t), vec3<f32>(0.0), max(last - vec3<f32>(1.0), vec3<f32>(0.0)));
+    let f = clamp(t - cl, vec3<f32>(0.0), vec3<f32>(1.0));
+    let base = vec3<u32>(u32(cl.x), u32(cl.y), u32(cl.z));
+
+    let si = clamp(u.knobs.x, 0.0, f32(ns - 1u));
+    let s0 = u32(floor(si));
+    let s1 = min(s0 + 1u, ns - 1u);
+    let ts = si - floor(si);
+    let per_probe = SH * BANDS;
+    let probes_per_sun = nx * ny * nz;
+
+    var total = 0.0;
+    for (var c = 0u; c < 8u; c = c + 1u) {
+        let dx = c & 1u;
+        let dy = (c >> 1u) & 1u;
+        let dz = (c >> 2u) & 1u;
+        var w = 1.0;
+        if nx <= 1u { if dx == 1u { w = 0.0; } } else if dx == 0u { w = w * (1.0 - f.x); } else { w = w * f.x; }
+        if ny <= 1u { if dy == 1u { w = 0.0; } } else if dy == 0u { w = w * (1.0 - f.y); } else { w = w * f.y; }
+        if nz <= 1u { if dz == 1u { w = 0.0; } } else if dz == 0u { w = w * (1.0 - f.z); } else { w = w * f.z; }
+        if w <= 0.0 { continue; }
+        let ix = min(base.x + dx, nx - 1u);
+        let iy = min(base.y + dy, ny - 1u);
+        let iz = min(base.z + dz, nz - 1u);
+        let flat = (iz * ny + iy) * nx + ix;
+        if ((probe_inside[flat / 32u] >> (flat % 32u)) & 1u) == 1u { continue; }
+        total = total + w;
+        let a = (s0 * probes_per_sun + flat) * per_probe;
+        if ts <= 0.0 {
+            for (var q = 0u; q < SH; q = q + 1u) {
+                let i = a + q * BANDS;
+                let lo = vec3<f32>(probes[i], probes[i + 1u], probes[i + 2u]);
+                let hi = vec3<f32>(probes[i + 3u], probes[i + 4u], probes[i + 5u]);
+                let wn = w * kn[q];
+                let wd = w * kd[q];
+                out.n_lo = out.n_lo + wn * lo;
+                out.n_hi = out.n_hi + wn * hi;
+                out.d_lo = out.d_lo + wd * lo;
+                out.d_hi = out.d_hi + wd * hi;
+            }
+        } else {
+            let b = (s1 * probes_per_sun + flat) * per_probe;
+            for (var q = 0u; q < SH; q = q + 1u) {
+                let i = a + q * BANDS;
+                let j = b + q * BANDS;
+                let lo = mix(vec3<f32>(probes[i], probes[i + 1u], probes[i + 2u]),
+                    vec3<f32>(probes[j], probes[j + 1u], probes[j + 2u]), ts);
+                let hi = mix(vec3<f32>(probes[i + 3u], probes[i + 4u], probes[i + 5u]),
+                    vec3<f32>(probes[j + 3u], probes[j + 4u], probes[j + 5u]), ts);
+                let wn = w * kn[q];
+                let wd = w * kd[q];
+                out.n_lo = out.n_lo + wn * lo;
+                out.n_hi = out.n_hi + wn * hi;
+                out.d_lo = out.d_lo + wd * lo;
+                out.d_hi = out.d_hi + wd * hi;
+            }
+        }
+    }
+    if total <= 1e-9 {
+        return out;
+    }
+    let z = vec3<f32>(0.0);
+    out.n_lo = max(out.n_lo / total, z);
+    out.n_hi = max(out.n_hi / total, z);
+    out.d_lo = max(out.d_lo / total, z);
+    out.d_hi = max(out.d_hi / total, z);
+    return out;
+}
+
 fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> array<f32, 6> {
     return convolve(probe_sh(p), n);
 }
@@ -526,8 +621,9 @@ fn shade_solid(m: GpuMaterial, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3
     for (var b = 0u; b < BANDS; b = b + 1u) {
         direct[b] = sun_band(b) * shadow * lambert;
     }
-    let sh = probe_sh(p);
-    var indirect = convolve(sh, n);
+    let refl = normalize(reflect(-v, n));
+    let sky = probe_pair(p, n, refl);
+    var indirect = array<f32, 6>(sky.n_lo.x, sky.n_lo.y, sky.n_lo.z, sky.n_hi.x, sky.n_hi.y, sky.n_hi.z);
 
     // ---- the diffuse half: spectral, then projected ----------------------
     var lit = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -547,8 +643,8 @@ fn shade_solid(m: GpuMaterial, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3
     ));
     colour = colour + fspec * spec_weight * sun_rgb * shadow;
     // and the sky's own reflection, at the mirror direction
-    let refl = reflect(-v, n);
-    colour = colour + fresnel(f0, ndv) * sky_from(sh, refl) * (1.0 - m.roughness * 0.85);
+    let above = to_rgb(array<f32, 6>(sky.d_lo.x, sky.d_lo.y, sky.d_lo.z, sky.d_hi.x, sky.d_hi.y, sky.d_hi.z)) / PI;
+    colour = colour + fresnel(f0, ndv) * above * (1.0 - m.roughness * 0.85);
 
     // ---- what it emits ---------------------------------------------------
     var em = array<f32, 6>(
