@@ -308,6 +308,45 @@ fn a_caustic_quad_brightens_only_its_own_rectangle() {
     );
 }
 
+/// A baked surface shows the radiance it was given, whatever the sun and the
+/// probes say, and gives up to the shadow map only the share it was told to.
+#[test]
+fn a_baked_surface_is_its_own_radiance_less_the_shadow() {
+    let Some(ctx) = ctx_or_skip("a_baked_surface_is_its_own_radiance_less_the_shadow") else {
+        return;
+    };
+    let size = (256u32, 256u32);
+    let shot = |with_box: bool, light: f32, share: f32| {
+        let mut s = scene(with_box);
+        for v in &mut s.meshes[0].vertices {
+            v.baked = [light; 3];
+        }
+        let floor = &mut s.meshes[0].instances[0];
+        *floor = floor.with_kind(Kind::Baked).casting(false);
+        floor.glow[3] = share;
+        draw(ctx, &s, &overhead(size))
+    };
+    // The box throws its shadow two metres along -x: about 50 px left.
+    let shade = |img: &image::RgbaImage| patch(img, 128 - 50, 128, 3);
+    let open = |img: &image::RgbaImage| patch(img, 220, 220, 6);
+
+    assert!(open(&shot(false, 0.0, 1.0)) < 0.01, "no light but its own");
+    let lit = shot(true, 0.4, 0.6);
+    let none = shot(true, 0.4, 0.0);
+    assert!((open(&lit) - open(&none)).abs() < 0.005);
+    assert!(
+        (shade(&none) - open(&none)).abs() < 0.005,
+        "no share, no shadow"
+    );
+    // 0.6 of it taken leaves the picture 0.16 would make.
+    let left = open(&shot(false, 0.16, 0.0));
+    let got = shade(&lit);
+    assert!(
+        (got - left).abs() < 0.01,
+        "{got} in the shade, wanted {left}"
+    );
+}
+
 /// **The sea is water and not wet sand.** The same lattice, at the same
 /// place, drawn once as an ordinary sand surface and once as the sea: the
 /// water must come back *bluer* — a larger blue-minus-red — because that is

@@ -88,14 +88,17 @@ use probes::BANDS;
 
 /// One vertex: a position and a normal, both in world metres.
 ///
-/// There is no per-vertex colour and no texture coordinate. A surface's
-/// appearance is entirely its instance's material index, which is the whole
-/// point of the material library being the contract between the tiers.
+/// There is no texture coordinate. A surface's appearance is its instance's
+/// material index, which is the whole point of the material library being the
+/// contract between the tiers — except under [`Kind::Baked`], where the light
+/// was solved before the frame and `baked` is the answer.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     pub pos: [f32; 3],
     pub nrm: [f32; 3],
+    /// Radiance leaving here, linear RGB. Read by [`Kind::Baked`] alone.
+    pub baked: [f32; 3],
 }
 
 /// One drawn copy of a mesh: where it is, what it is made of, and how it is
@@ -117,6 +120,9 @@ pub struct Instance {
     /// Radiance added straight to the pixel, linear RGB. What the keyhole's
     /// rim and the sand's glint are: their brightness is the *score*, which
     /// is a number the simulation carries and not a property of stone.
+    ///
+    /// The fourth is how much of a [`Kind::Baked`] surface's light the shadow
+    /// map may take away, 0 to 1. Nothing else reads it.
     pub glow: [f32; 4],
 }
 
@@ -218,6 +224,11 @@ pub enum Kind {
     /// The lens: a thin disc with a view-dependent Fresnel highlight and the
     /// sky tinted through it. True refraction is the reference tier's.
     Lens = 2,
+    /// Light solved ahead of time, for a room that stands still: the vertex's
+    /// own radiance plus the caustic quads, less what the shadow map takes.
+    /// No material, no probes and no sun, so it is the cheapest branch there
+    /// is — and whatever is baked should not also cast, or it is dark twice.
+    Baked = 3,
 }
 
 /// One mesh, tessellated once.
@@ -266,6 +277,7 @@ impl Mesh {
                     (p[2] * scale) as f32,
                 ],
                 nrm: [n[0] as f32, n[1] as f32, n[2] as f32],
+                baked: [0.0; 3],
             });
         }
         Self {

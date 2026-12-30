@@ -107,6 +107,7 @@ struct VsOut {
     @location(2) @interpolate(flat) mat: u32,
     @location(3) @interpolate(flat) kind: u32,
     @location(4) @interpolate(flat) glow: vec4<f32>,
+    @location(5) baked: vec3<f32>,
 };
 
 // The swell, in closed form. `water.rs::Sea::height` is this function in
@@ -147,6 +148,7 @@ fn vs_main(
     @location(5) m3: vec4<f32>,
     @location(6) ids: vec4<u32>,
     @location(7) glow: vec4<f32>,
+    @location(8) baked: vec3<f32>,
 ) -> VsOut {
     let m = mat4x4<f32>(m0, m1, m2, m3);
     var world = (m * vec4<f32>(pos, 1.0)).xyz;
@@ -164,6 +166,7 @@ fn vs_main(
     o.mat = ids.x;
     o.kind = ids.y;
     o.glow = glow;
+    o.baked = baked;
     return o;
 }
 
@@ -761,7 +764,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var n = normalize(in.nrm);
     // Authored solids are inconsistently wound, exactly as the ride tier
     // found: a normal facing away from the eye is a winding, not a backface.
-    if dot(n, v) < 0.0 && in.kind == 0u {
+    if dot(n, v) < 0.0 && (in.kind == 0u || in.kind == 3u) {
         n = -n;
     }
     let m = materials[in.mat];
@@ -770,6 +773,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         c = shade_sea(in.wpos, n, v);
     } else if in.kind == 2u {
         c = shade_lens(m, in.wpos, n, v);
+    } else if in.kind == 3u {
+        // solved already: only what moves can still stand in its light
+        let taken = in.glow.w * (1.0 - sun_shadow(in.wpos, n));
+        c = (in.baked + caustic_at(in.wpos, n)) * (1.0 - taken);
     } else {
         c = shade_solid(m, in.wpos, n, v);
     }

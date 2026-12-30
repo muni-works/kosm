@@ -396,6 +396,11 @@ impl Raster {
                     offset: 12,
                     shader_location: 1,
                 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 24,
+                    shader_location: 8,
+                },
             ],
         };
         let instance_layout = wgpu::VertexBufferLayout {
@@ -1096,7 +1101,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<Uniforms>() % 16, 0);
         assert_eq!(std::mem::size_of::<Instance>(), 96);
         assert_eq!(std::mem::size_of::<super::super::GpuMaterial>(), 112);
-        assert_eq!(std::mem::size_of::<Vertex>(), 24);
+        assert_eq!(std::mem::size_of::<Vertex>(), 36);
     }
 
     /// The half-float conversion is exact on the values a caustic carries.
